@@ -1,0 +1,44 @@
+# MOSS Studio Local — exact development environment lock
+# Generated from the working .venv312 on 2026-12-13 (pip freeze).
+# Python: 3.12.15 (CPython, AMD64 64-bit, Windows)
+# pip bootstrap version in the original venv: 26.3 (pip itself is not frozen; Restore-Environment upgrades pip first)
+# Key build tools pinned below: PyInstaller 6.22.3, PySide6 6.8.3, onnxruntime 1.32.0, cryptography 46.0.7
+# External (non-pip) build tool: Inno Setup 6.7.4+ (ISCC.exe) for the Windows installer — see RECOVERY-GUIDE.md.
+# Install with: .venv312\Scripts\python -m pip install -r requirements-lock.txt
+altgraph==0.17.5
+argostranslate==1.11.0
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+click==8.5.1
+cloudpickle==3.1.3
+colorama==0.4.6
+cryptography==46.0.7
+ctranslate2==4.9.2
+filelock==4.4.1
+flatbuffers==25.12.19
+idna==3.21
+joblib==1.6.0
+minisbd==0.9.5
+numpy==2.5.5
+onnxruntime==1.32.0
+packaging==26.4
+pefile==2024.8.26
+protobuf==7.37.0
+psutil==7.2.2
+pycparser==3.12
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+PySide6==6.8.3
+PySide6_Addons==6.8.3
+PySide6_Essentials==6.8.3
+pywin32-ctypes==0.2.3
+PyYAML==6.0.4
+regex==2026.12.8
+requests==2.34.2
+sacremoses==0.1.1
+sentencepiece==0.2.3
+setuptools==84.2.1
+shiboken6==6.8.3
+tqdm==4.70.1
+urllib3==2.8.0

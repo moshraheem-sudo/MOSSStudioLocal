@@ -1,0 +1,72 @@
+{
+  "product": "MOSS Studio Local",
+  "version": "1.0.0",
+  "generated": "2026-12-13",
+  "engines": {
+    "stable-diffusion.cpp": {
+      "upstream": "https://github.com/leejet/stable-diffusion.cpp",
+      "release_tag_at_generation": "master-1239-786ac39",
+      "release_published_at": "2026-12-13T08:20:17Z",
+      "release_api": "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest",
+      "selection": "install_engine.py queries the latest upstream release at install time and requires a sha256 digest in the GitHub API asset metadata; the downloaded zip digest is verified before extraction and sd-cli.exe presence is checked afterwards.",
+      "backends": {
+        "cpu": {
+          "supported_in_app": true,
+          "install_target": "engine\\",
+          "asset": "sd-master-786ac39-bin-win-cpu-x64.zip",
+          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1239-786ac39/sd-master-786ac39-bin-win-cpu-x64.zip",
+          "size": 20634230,
+          "sha256_digest": "10b9c14979d00c2061f2bf7f82c85087801241097e45dc3564aa016d0d71faa9"
+        },
+        "cuda12": {
+          "supported_in_app": true,
+          "install_target": "engine\\cuda\\",
+          "requires": "NVIDIA GPU detected by the app hardware probe (nvidia-smi), CUDA 12-capable driver, sufficient compute capability (enforced in mossstudio/hardware.py); run install_cuda.bat",
+          "assets": [
+            {
+              "asset": "sd-master-786ac39-bin-win-cuda12-x64.zip",
+              "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1239-786ac39/sd-master-786ac39-bin-win-cuda12-x64.zip",
+              "size": 443918864,
+              "sha256_digest": "9aa6bce0e348b1cd4b93adbc90919fcb5f4939f7de23f405a608bdf54bf69c40"
+            },
+            {
+              "asset": "cudart-sd-bin-win-cu12-x64.zip",
+              "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1239-786ac39/cudart-sd-bin-win-cu12-x64.zip",
+              "size": 563452046,
+              "sha256_digest": "fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d"
+            }
+          ]
+        },
+        "vulkan": {
+          "supported_in_app": false,
+          "note": "Upstream publishes a win-vulkan build, but MOSS Studio Local v1.0 does not install or offer a Vulkan backend (scripts/install_engine.py accepts cpu|cuda only). Not a supported in-app option in this release.",
+          "asset": "sd-master-786ac39-bin-win-vulkan-x64.zip",
+          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1239-786ac39/sd-master-786ac39-bin-win-vulkan-x64.zip",
+          "size": 32666632,
+          "sha256_digest": "a0984c54dafa4b271bfc5e085ccdfdfa66ff6e46fd721e7c109374c13e3281d9"
+        }
+      },
+      "bundled_in_portable": "The portable/setup builds include the engine files present in the project's engine folder at build time (official Windows CPU build, upstream commit 290148d per README). CUDA libraries are NOT bundled; install them in-app/on-device via install_cuda.bat."
+    },
+    "python_dependencies": {
+      "source": "PyPI (official packages only), pinned ranges in requirements.txt",
+      "requirements": [
+        "PySide6>=6.8.3,<6.9",
+        "psutil>=5.9",
+        "requests>=2.31",
+        "pyinstaller>=6.10",
+        "cryptography>=44,<47",
+        "ctranslate2>=4,<5",
+        "minisbd>=0.9",
+        "sacremoses>=0.0.53,<0.2",
+        "sentencepiece>=0.2,<0.3",
+        "onnxruntime>=1.10"
+      ],
+      "note": "Setup/Portable builds bundle the application's Python environment (PyInstaller); from-source installs use install.bat in an isolated Python 3.12 venv."
+    }
+  },
+  "notes": [
+    "No runtime is downloaded during Setup/Portable installation beyond what is bundled; optional CUDA runtime and all model weights are fetched only on user request, from the official upstream URLs above / the model catalog.",
+    "Vulkan is intentionally not offered: no verified Vulkan path exists in the app for v1.0.0 (pre-release)."
+  ]
+}

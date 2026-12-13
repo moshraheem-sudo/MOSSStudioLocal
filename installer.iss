@@ -11,7 +11,9 @@ AppId={{C7B8E920-F5B1-4A59-8671-89D1C3C41480}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName=D:\MOSSStudioLocal\App
+; Install location defaults to per-user Program Files (changeable in the wizard).
+; Application data still uses D:\MOSSStudioLocal\data (see mossstudio/storage.py).
+DefaultDirName={autopf}\MOSSStudioLocal
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir=dist\Installer

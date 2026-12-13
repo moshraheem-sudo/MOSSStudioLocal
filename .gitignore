@@ -32,6 +32,9 @@ models/
 *.failed-*
 *.stale-*
 
+# API token files (DPAPI-protected at runtime; never commit)
+*.token
+
 # Local settings, logs and user generated outputs
 *.log
 logs/

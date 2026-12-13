@@ -1,0 +1,11 @@
+PySide6>=6.8.3,<6.9
+psutil>=5.9
+requests>=2.31
+pyinstaller>=6.10
+cryptography>=44,<47
+ctranslate2>=4,<5
+minisbd>=0.9
+sacremoses>=0.0.53,<0.2
+sentencepiece>=0.2,<0.3
+onnxruntime>=1.10
+

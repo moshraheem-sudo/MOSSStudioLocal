@@ -1,0 +1,64 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+.venv*/
+venv/
+env/
+ENV/
+
+# Build artifacts and installers
+build/
+dist/
+*.spec
+
+# Engine binaries and CUDA libraries (installed via install_cuda.bat)
+engine/
+
+# AI Models and weight files (large files)
+models/
+*.gguf
+*.safetensors
+*.pth
+*.pt
+*.onnx
+*.argosmodel
+*.bin
+*.part
+*.part.*
+*.failed-*
+*.stale-*
+
+# Local settings, logs and user generated outputs
+*.log
+logs/
+settings.json
+history.jsonl
+telegram_update_offset.txt
+telegram_inbox/
+telegram_images/
+telegram_prompts/
+library/
+
+# Operating System and IDE files
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*.bak
+
+.venv312/
+models/
+build/
+dist/
+_checkpoints/
+*.bak
+*.broken-backup
+engine/*.dll
+engine/*.exe
+

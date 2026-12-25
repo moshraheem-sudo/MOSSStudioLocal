@@ -1,0 +1,22 @@
+{
+  "task": "formula",
+  "input": "work\\pdf-fixtures\\english-offline.png",
+  "input_sha256": "bfafe47cdb8032af81f8b70a24cda8697bbea69e6f2d220fa83cdddb169e7e2f",
+  "model_sha256": "01583c92c074f87c87b6b79f40097848fdc79c752eb312dd77dfed4af61414ac",
+  "model_bytes": 935768736,
+  "projector_bytes": 881770560,
+  "runtime": "llama.cpp b13435-cpu",
+  "special_tokens": true,
+  "context": 2048,
+  "threads": 2,
+  "load_seconds": 2.533,
+  "inference_seconds": 28.157,
+  "output": "\\[\\mathrm{OCR~SAMPLE~2026-English}\\]</s>",
+  "loc_token_count": 0,
+  "status": "INFERENCE_OK_UNVERIFIED",
+  "peak_server_rss_bytes": 1801760768,
+  "minimum_available_ram_bytes": 5579423744,
+  "minimum_available_commit_bytes": 12385923072,
+  "ram_reserve_bytes": 3411039846,
+  "commit_reserve_bytes": 4294967296
+}

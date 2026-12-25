@@ -1,0 +1,60 @@
+{
+  "task": "parse",
+  "input": "work\\pdf-fixtures\\english-offline.png",
+  "input_sha256": "bfafe47cdb8032af81f8b70a24cda8697bbea69e6f2d220fa83cdddb169e7e2f",
+  "model_bytes": 935768736,
+  "projector_bytes": 881770560,
+  "runtime": "llama.cpp b13435-cpu + PP-DocLayoutV4 + PaddleOCR-VL-1.8-GGUF",
+  "special_tokens": true,
+  "threads": 2,
+  "context": 4096,
+  "load_seconds": 2.58,
+  "inference_seconds": 51.834,
+  "output": "OCR SAMPLE 2026 - English</s>",
+  "text": "OCR SAMPLE 2026 - English</s>",
+  "markdown": "OCR SAMPLE 2026 - English</s>",
+  "regions": [
+    {
+      "index": 1,
+      "order": 1,
+      "label": "text",
+      "text": "OCR SAMPLE 2026 - English</s>",
+      "points": [
+        [
+          3.9,
+          -0.1
+        ],
+        [
+          1649.0,
+          -0.1
+        ],
+        [
+          1648.9,
+          199.9
+        ],
+        [
+          3.7,
+          199.9
+        ]
+      ],
+      "bbox": [
+        4,
+        0,
+        1649,
+        200
+      ],
+      "image_url": null
+    }
+  ],
+  "region_labels": [
+    "text"
+  ],
+  "elapsed_seconds": 37.996,
+  "model": "PaddleOCR-VL-1.8 + PP-DocLayoutV4 (llama.cpp)",
+  "status": "PASS",
+  "peak_server_rss_bytes": 1838768128,
+  "minimum_available_ram_bytes": 3411828736,
+  "minimum_available_commit_bytes": 8572665856,
+  "ram_reserve_bytes": 3411039846,
+  "commit_reserve_bytes": 4294967296
+}

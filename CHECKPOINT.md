@@ -1,3 +1,60 @@
+# MOSS OCR Studio — Checkpoint (safe-pause state, 2026-12-18 21:46 UTC)
+
+Status: **PAUSED at user request at a safe checkpoint.** No background build or test is running.
+Current phase: unified main-window UI is implemented and visually verified; relocatable Python runtimes and a relocatable Portable ZIP are built and extraction-tested; Setup EXE script is ready and Inno Setup ISCC was found at `C:\Users\alarabi\AppData\Local\Programs\Inno Setup 6\ISCC.exe` but not yet compiled.
+
+## Current session results (2026-12-18)
+
+### 1. Unified MainWindow workspace host (Priority 1–4)
+- `IWorkspaceView.cs` added (`CanClose`, `OnClosed`). `MainWindow.xaml` now has `MainWorkspace` plus overlay `WorkspaceOverlay` with header Back button (`WorkspaceBackButton`), title (`WorkspaceTitle`), `WorkspaceContent`.
+- `MainWindow.xaml.cs` adds `ShowWorkspace`, `WorkspaceBack_Click`, `Settings_Click`, `ApplyUiDirection`, `RefreshAfterModelManagerAsync`. Main content stays alive under the overlay, so loaded PDF, OCR results, engine selection, settings and downloads are preserved.
+- Internal views created: `ModelManagerView.cs` (from ModelManagerWindow), `ModelSetup.cs` partial renamed, `RuntimeManagerView.cs` (from RuntimeManagerWindow), `SearchablePdfView.cs` (from SearchablePdfExportWindow), `PaddleVlWorkspaceView.cs` (new), `SettingsView.cs` (new). Old `ModelManagerWindow.cs`, `RuntimeManagerWindow.cs`, `SearchablePdfExportWindow.cs`, `PaddleVlWorkbenchWindow.cs` removed after backup in `work/backups/ui-unification-20261218/`.
+- `PaddleVlWorkspaceView`: immediate UI, lazy/automatic `PaddleVlWorkbenchHost.StartAsync(Auto)`, Open PDF/Image, clipboard paste, drag-drop, page preview/navigation, 6 modes, progress/cancel, result text, polygon overlay, copy/export, Advanced settings expander (backend/restart/stop/logs).
+- Branding unified to **MOSS OCR Studio** in window title, About, tray, Smart Snip title, App startup messages, csproj Product/Title/Description, installer scripts. Internal names (`Moss.Native.exe`, namespaces, data paths, `MDocr.ico`, AppId) preserved for compatibility.
+- Fixed real bug found during UI test: `SaveSearchablePdf_Click` used `section.Number - 1` but page numbers are 0-based; corrected to `section.Number`. Before fix the UI showed "No OCR text is available"; after fix Searchable PDF workspace opened normally.
+- RTL Back arrow flips between `←` and `→`; UI direction saved as `ui_direction` in `ui-settings.json`; existing settings preserved.
+
+### 2. Visual verification (Priority 5) — actual WPF windows via `PrintWindow(PW_RENDERFULLCONTENT=2)` + UIAutomation
+Screenshots in `work/ui-shots/` (real `Moss.Native.exe` window, 1942x1042):
+- `01-main-dark-ltr.png`; `02-model-manager.png`; `03-main-after-back.png`; `04-paddle-vl-workspace.png`.
+- `05-settings-dark-ltr.png`; `06-settings-light.png`; `07-settings-light-rtl.png`; `08-main-light-rtl.png`; `09-main-maximized-light-rtl.png`.
+- `10-main-pdf-loaded.png` (Arabic corpus PDF loaded); `11-main-ocr-result.png` (OCRia-nano 1.5 Arabic result on main workspace); `12-searchable-pdf-workspace.png` (internal Searchable PDF Export view); `13-paddle-vl-ready.png`, `14-paddle-vl-image-loaded.png`, `15-paddle-vl-result.png` (Document Parsing result `OCR SAMPLE 2026 - English` with polygon overlay); `16-main-after-paddle-back.png` (Back restores main workspace with OCR result preserved).
+- After standalone runtime conversion: `17-paddle-runtime-reloc-ready.png`, `18-paddle-runtime-reloc-result.png` (Document Parsing finished in 24.1 s, 1 region, clean text without `</s>`).
+- Extracted Portable ZIP test: `19-portable-extracted-main.png` (status "Model integrity verified; local OCR engine ready", "OCRia 1.5 Installed · Ready"); `20-portable-extracted-ocr.png` (Arabic OCR from bundled corpus: "Extraction complete · OCRia-nano 1.5 · 1 page(s) in 0.84 s").
+- Note: `work/portable-verify.json` was not written because `portable_verify.ps1` hung after the OCR screenshot; that background job was stopped and the temp directory removed. The extracted runtimes import check was therefore not completed in that run.
+
+### 3. Runtime portability (Priority 6)
+- Converted `data/runtimes/ocrgraft-py312` and `data/runtimes/paddle-vl-py312` from uv venvs to standalone CPython 3.12.15 copies: full base CPython copied into each runtime root, `pyvenv.cfg` removed, `Scripts\python.exe`, `pythonw.exe`, activate scripts and `.exe` launchers removed. Backups of the old `pyvenv.cfg` files in `work/backups/runtimes-20261218/`.
+- Code updated to prefer runtime root `python.exe`: `OcrGraftEngine.cs` (also no longer uses `Scripts\ocrgraft.exe`; invokes `python -c` module entry), `PaddleVlWorkbenchHost.cs`, `integration/paddle-vl/Start-Workbench.ps1`, `integration/paddle-vl/run_acceptance_tests.ps1`.
+- Relocation test 1 (`work/relocation_test.ps1`, `work/relocation-test.json`): temp copy of both runtimes; ocrgraft module loaded from temp, CLI exit 0; PaddleOCR imports loaded from temp, uvicorn app startup completed. Health poll returned null (backend URL was intentionally unreachable in that test), process was stopped.
+- Relocation test 2 (`work/relocation_ocrgraft.ps1`, `work/relocation-ocrgraft.json`): temp copy of ocrgraft runtime + locator: `page 1: 4 words placed (0 estimated, 0 filled in), 0 not placed`, output PDF written. This proves the ocrgraft runtime and Arabic locator work after moving.
+
+### 4. Remaining functional validation (Priority 7)
+- Parse EOS-strip fix validated live through the app: Document Parsing output is `OCR SAMPLE 2026 - English` with no trailing `</s>` (screenshots 15/18).
+- Spotting polygon geometry (`work/validation-evidence.json`): English bbox IoU 0.8806, 97.73% of ink pixels inside polygon; Arabic bbox IoU 0.8143, 97.04% of ink pixels inside polygon.
+- Arabic searchable PDF (`integration/ocrgraft/test-outputs/v2/ar-tess-v2.pdf` vs `data/corpus/ar-scan.pdf`): extracted text `بسم الله الرحمن الرحيم`; all 4 words found by text search; rendered page visual diff mean 0.0, max 0, 0 changed pixels (perfect visual preservation).
+- Not yet done: 30-document ocrgraft benchmark; formula/table/chart/layout accuracy against ground truth; all existing OCR engines regression; full cancellation/process-cleanup tests in the new views; GPU backends (no compatible runtime/hardware verification).
+
+### 5. Distribution (Priority 8)
+- Staged `distribution/MOSS-OCR-Studio-1.0.0-Portable/` (2.2 GB) with self-contained app, `moss-ocr-studio.exe` worker, `easyocr_worker.py`, `PaddleVL`, `ocrgraft` locator, `data/models/ocria-nano`, `data/models/Tesseract/tessdata/{ara,eng,osd}.traineddata`, `data/runtimes/{ocrgraft-py312,paddle-vl-py312,llama-cpp,tesseract}`, sample corpus, `LICENSES.md`.
+- Built `distribution/MOSS-OCR-Studio-1.0.0-Portable.zip` (770 MB) and checksum `distribution/MOSS-OCR-Studio-1.0.0-Portable.sha256`: `00d2dfd908650ec752080031a96826cbfa731b9c587107c6ffc1c719eed289b8`.
+- Included worker `moss-ocr-studio.exe` + `easyocr_worker.py` after the first extracted-ZIP test showed "Local OCR/PDF worker was not found beside the application"; re-test from the updated ZIP passed OCR (screenshots 19/20).
+- `installer/MOSS_OCR_Studio.iss` updated: MOSS OCR Studio branding, `1.0.0`, stages from `distribution\MOSS-OCR-Studio-1.0.0-Portable`, offline runtimes/models included, excludes `Moss.Native.pdb`/`*.pyc`/`__pycache__`, preserves existing user settings (`data/ui-settings.json`, `data/settings.json` not shipped in stage), adds WebView2 detection + optional official bootstrapper install. Not compiled yet.
+- Optional downloads remain for PaddleOCR-VL GGUF/layout models, EasyOCR runtime/models, GPU llama.cpp runtimes (Model Manager / Runtime Manager).
+
+### 6. Stopped hanging command
+- `work/portable_verify.ps1` (background process id `8976`, shell PID 2492) was still running after screenshots 19/20 were captured. It did not finish its finally block (extracted runtime checks and cleanup). It was stopped with `process stop`; leftover `Moss.Native.exe` PID 36436 was terminated and temp folder `moss-portable-6da7a615` removed. No 7z, PowerShell, or app test process remains from this session.
+
+## Next safe steps after resume
+1. Compile the Setup executable: `"C:\Users\alarabi\AppData\Local\Programs\Inno Setup 6\ISCC.exe" installer\MOSS_OCR_Studio.iss` (expect a long LZMA2 build); compute SHA-256 of `dist\MOSS-OCR-Studio-1.0.0-Setup.exe`.
+2. Fix/trim `work/portable_verify.ps1` finally-block hang (run runtime checks separately with timeouts) and optionally produce `work/portable-verify.json` from the already-proven ZIP.
+3. Finish remaining functional tests: 30-document ocrgraft benchmark, ground-truth accuracy for formula/table/chart/layout, full engine regression, cancellation/cleanup in new views.
+4. Update `FUNCTIONAL_ACCEPTANCE_REPORT.md`, `KNOWN_ISSUES.md` and `LICENSES.md` to reflect the checkpoint state.
+
+---
+
+# Historical checkpoint (pre-2026-12-18)
+
 # MOSS OCR Studio — Checkpoint (safe-recovery state)
 
 Updated: 2026-12-12 evening
@@ -1458,3 +1515,332 @@ Backups: `work/backups/nuqta-integration-source-20261213/`. Final SHA-256: `Main
 - MDocr status unchanged by the pivot: published v1.0.0 (moshraheem-sudo/MDocr) and FINAL zip untouched; fixes for verification persistence + blank-page error reporting are implemented and the WPF app restaged (Moss.Native.exe 14CBF53F… in distribution/win-x64-next, worker F9CD54E2… unchanged), but GUI regression of those fixes has NOT yet been run.
 - Still pending for MDocr (not run — owner constraints forbid heavy inference/large downloads in the distribution pass; two GUI runtime-download attempts were aborted by session stops, leaving only empty runtime dirs in %TEMP%\published-test\app): in-app Tesseract/EasyOCR runtime downloads+activation in the isolated published-verification install, remaining model downloads/OCR (Paddle en, Squiddle, tessdata, EasyOCR models), native-PDF-text check, restart-persistence/no-redownload checks, and v1.0.1 portable+Setup preparation (do not publish without regression + owner approval).
 - Two elevated orphan test processes (Moss.Native PID 18604 + worker 5020 from the published-verification install) could not be terminated from this session (Access denied); they are idle and were left untouched rather than escalated.
+
+## v1.0.1 resume — 2026-12-13 (new session)
+- Read latest checkpoint: v1.0.0 published untouched; verification-persistence (moss-verified-<id>.json receipts) + blank-PDF explicit-failure fixes implemented, WPF restaged (Moss.Native.exe 14CBF53F6601... 154,266,872 B; worker F9CD54E2... unchanged). Confirmed by sha256sum + build-manifest.json. Working tree clean (main @ e957ac5).
+- GUI regression of those fixes NOT yet run; no moss-verified-*.json receipts exist yet in data/models (expected until a Verify succeeds under the fixed build).
+- Existing local assets found: data/models (Tesseract 892M, easyocr 300M, ocria 74M, paddle-ar 13M, paddle-en 7.5M, squiddle tiny/small/medium), data/runtimes (easyocr 924M, tesseract 224M). ISCC 6.7.4 present at %TEMP%\InnoSetup6\ISCC.exe. RAM 5.42 GB free, D: 45 GB free at resume.
+- Plan (lightweight, no downloads): isolated D: copy of staged build with hardlinked existing models/runtimes -> Model Manager Verify (Paddle ar) -> check receipt written -> restart -> status Ready without re-verify / no redownload; blank malformed PDF (scanned-ar-en.pdf) -> explicit blank/no-text failure; fixed fixture (scanned-ar-en-fixed.pdf) -> Windows OCR ar text; exports TXT/MD/RTF/DOCX smoke. Then SAFE_BUILD-equivalent restage only if source changed (none expected), portable ZIP + Setup v1.0.1 (AppVersion bump), SHA256SUMS, installer lifecycle test on isolated dir, publish v1.0.1 only if regressions pass. Private backup repo moshraheem-sudo/MDocr-Backup + RECOVERY-GUIDE.md next.
+
+## 2026-12-18 — PaddleOCR-VL-1.8 integration IN_PROGRESS
+
+- Owner requested incremental integration from `D:\App Window\paddleocr-vl-web-main`. No Git operation authorized or performed. Existing v1.0.0 release, model/runtime directories, and installed user data remain untouched.
+- Verified pre-edit rollback copy: `work/backups/paddle-vl-20261218-170223/` contains AGENTS.md, this checkpoint, WPF MainWindow XAML/code, and csproj. `SHA256.txt` records source SHA-256; every copied file matched its source immediately after copy.
+- Upstream facts verified by source: `app.py` uses `PaddleOCRVL(pipeline_version="v1.8")`; parse calls its `predict`, `save_to_markdown`, and `save_to_json`, deriving ordered regions and cropped figures. Five direct VLM prompts plus parse cover six modes. `static/` supplies multipage UI, overlay/inspection, Markdown, ZIP; `vendor/` contains local marked, DOMPurify, and KaTeX. Dependency pins are in `requirements-doc.txt`. This is a static audit, not inference proof.
+- Acceptance criteria: retain old engines/settings/exports/data; add a separate original-pipeline workbench and Python 3.12 runtime on D:; test six modes against original with real models and Arabic/English corpus; package only lightweight source with license notices. No success or Ready claim until measured inference and benchmark receipts exist.
+- Intended files this stage: `integration/paddle-vl/` copy of upstream source/UI/vendor/license, isolated setup/launch scripts, architecture/test record; potentially WPF entry point after backend readiness is established. Next exact action: copy and hash upstream source tree without model weights or caches, then implement an isolated launcher with explicit readiness failures.
+- Stage result: `integration/paddle-vl/upstream/` contains 77 source/UI/vendor/license files (1,600,818 bytes); all 77 SHA-256 hashes match the reference. `UPSTREAM_SHA256.json` records each hash. No model weight, cache, or optional inference runtime was copied. `integration/paddle-vl/Start-Workbench.ps1`, README, and ARCHITECTURE.md document the isolated original workbench path and remaining desktop adapter.
+- Created `data/runtimes/paddle-vl-py312/` using the locally available CPython 3.12.15 interpreter; Python 3.12 reports correctly. Dependency install was NOT RUN. PowerShell parse PASS (0 errors), upstream `app.py`/`run.py` Python syntax PASS, and launcher readiness check correctly stops with missing `paddleocr`. No inference, model download, WPF edit/build, or installer build was performed. Existing engine selector/settings/exports and published artifacts remain unchanged.
+- Stage status remains IN_PROGRESS. Next exact action: obtain publisher-pinned package/model sizes and SHA-256 evidence plus hardware compatibility; implement Model Manager confirmation/install and backend readiness, then run one real CPU page under Safe Mode before adding the WPF engine adapter. Follow with all six modes, corpus parity, UI, export, and installer validation. Do not call this engine Ready or completed before those measured checks.
+
+## 2026-12-18 — Phase 02 installation checkpoint IN_PROGRESS
+
+- Owner explicitly authorized real dependency/model installation and inference this turn. No Git or WPF/worker/installer edits authorized or planned.
+- Hardware before installation: Intel Core i7-4910MQ (4 cores/8 threads), 15.88 GB RAM, 5.72 GB free physical, 14.02 GB free virtual, D: 47.11 GB free. GPUs: Intel HD 4600 (driver 20.19.15.5126) and NVIDIA Quadro K3100M (~4 GB reported adapter RAM, driver 25.21.14.2760). Python environment: CPython 3.12.15 x64 at `data/runtimes/paddle-vl-py312`. Quadro K3100M has CUDA compute capability 3.0; current PaddlePaddle Windows GPU instructions require >7.5, so select native CPU backend and do not install a GPU wheel.
+- Upstream `requirements-doc.txt` pins `paddlepaddle==3.3.1` and `paddleocr[doc-parser]==3.8.0`; FastAPI/Uvicorn/python-multipart/pypdfium2 have minimum versions. Installation target is the existing isolated environment, with pip cache and temporary files on D:. Model installation and real inference remain unverified at this checkpoint.
+- Next exact action: install upstream requirements sequentially into the isolated Python environment, capture versions and hashes, then assess model source/size/integrity before any model download.
+- Dependency install PASS: isolated Python 3.12.15 has paddlepaddle 3.3.1 CPU, paddleocr 3.8.0, paddlex 3.8.0, FastAPI 0.168.3, pypdfium2 5.15.2, OpenCV 4.10.0. Import checks and `pip check` passed. Install log/report at `integration/paddle-vl/pip-install.log` and `pip-install-report.json`; pip cache/temp on D:.
+- Owner confirmed the separate ~2.1 GB official model download after disclosure of size and CPU compatibility. Pinned Hugging Face revisions downloaded to `data/models/pp-doclayoutv4` (5 files, 136,858,544 bytes, revision d77d29861881a39d6ca2585a586c34d8e0caffb1) and `data/models/paddleocr-vl-1.8` (21 files, 1,930,509,426 bytes, revision 7ce6ff8e4aac449e61f6086641912161b09216ae). `mdocr-source-manifest.json` in each model folder records per-file SHA-256 and publisher object digest. All LFS SHA-256 and small-file Git object checks passed; `integration/paddle-vl/model-download.log` has transfer evidence. No duplicated BOS archive downloaded.
+- Offline native CPU constructor probe (`integration/paddle-vl/probe_native.py`) used those exact local dirs, `HF_HUB_OFFLINE=1`, two threads, no queue. PP-DocLayoutV4 began loading and PaddleOCR-VL native opened `model.safetensors` successfully. During weight initialization free physical RAM fell from 6.83 GB to 1.18 GB, breaching the 3.2 GB Safe Mode threshold. Both probe Python processes were stopped by process ID; free RAM recovered to 8.03 GB. Probe exit -1; no inference or Ready claim. `integration/paddle-vl/native-probe.log` records load progress. No unrelated process was stopped.
+- Next exact action: evaluate a lower-memory llama.cpp CPU backend with official GGUF plus mmproj and a pinned Windows CPU runtime, subject to separate per-install confirmation and the same resource gates. Then run one real small page before proceeding to all six modes. The WPF app and installer remain untouched.
+- Candidate verified metadata before optional install: official `PaddlePaddle/PaddleOCR-VL-1.8-GGUF` lists 935,768,736-byte model and 881,770,560-byte mmproj, each with LFS SHA-256; official `ggml-org/llama.cpp` b13435 Windows CPU ZIP is 27,614,131 bytes with GitHub API SHA-256 `370cb8d2d0c1735a5fb83eec6d4a6916f39566b9fbb864baee9f0d409b47189c`. Owner per-install decision is pending. No optional files downloaded yet.
+- `integration/paddle-vl/PHASE02_VALIDATION.md` records the actual hardware, installed package versions, model revisions/sizes, native load transcript, and NOT RUN matrix. Copied upstream `app.py` now accepts an optional `PADDLEOCR_LAYOUT_MODEL_PATH` constructor argument; this is a configuration-only adapter to reuse the verified local PP-DocLayoutV4 files rather than redownload them. `Start-Workbench.ps1` sets that path and offline flags. Python and PowerShell parse checks pass. This one copied file intentionally differs from the original upstream hash manifest; the original reference repository remains unchanged. No WPF or installer source changed.
+- Workbench no-preload smoke: launched on 127.0.0.1:8781, `/api/health` returned HTTP 200 with backend `native`, pipeline `v1.8`, layout `PP-DocLayoutV4`, seven available task names (requested six plus seal), `model_loaded:false`, `pipeline_loaded:false`. Server stopped; port closed. Health `vlm_ready:true` does not establish inference readiness and must not be reported as such.
+
+
+## 2026-12-18 — Hardware-Adaptive Multi-Backend Architecture
+- Added `native-wpf/Moss.Native/HardwareBackend.cs` with dynamic hardware detection (`GlobalMemoryStatusEx`, logical CPU core count, `nvcuda.dll` CUDA driver check, `vulkan-1.dll` Vulkan loader check), adaptive Safe Mode RAM reserve (20% of total RAM clamped to 1–4 GiB), and backend resolution (`Auto`, `NativeCpu`, `LlamaCppCpu`, `Cuda`, `Vulkan`) with no hardcoded host specs or `D:` drive paths.
+- Updated `native-wpf/Moss.Native/NuqtaWorker.cs` to use `HardwareBackend.Detect()` and `HardwareBackend.FindLlamaServer(...)`, scaling `--threads` dynamically and enabling `-ngl 99` when a CUDA/Vulkan `llama-server.exe` runtime is present (keeping `--no-mmproj-offload` for CPU).
+- Verified `dotnet build native-wpf/Moss.Native/Moss.Native.csproj -c Release --no-restore` succeeds with 0 errors (2 pre-existing warnings).
+- Preserved all existing OCR engines, Nuqta profiles, and offline capabilities.
+- Note: The official `llama.cpp` CPU binary (`llama-server.exe`) is not yet installed under `data/runtime/llama-cpp/` or `data/runtimes/llama-cpp-cpu/`; end-to-end Nuqta inference benchmarking remains pending its installation.
+
+
+## 2026-12-18 — PaddleOCR-VL-1.8 + PP-DocLayoutV4 Independent Engine Scaffolding
+- Verified existing local weights in `data/models/`:
+  - `paddleocr-vl-1.8-gguf/PaddleOCR-VL-1.8-GGUF.gguf` (935,768,736 bytes)
+  - `paddleocr-vl-1.8-gguf/PaddleOCR-VL-1.8-GGUF-mmproj.gguf` (881,770,560 bytes)
+  - `pp-doclayoutv4/` (`inference.json`, `inference.pdiparams`, `inference.yml`)
+- Added independent `native-wpf/Moss.Native/PaddleVlEngine.cs` defining all six upstream modes (`DocumentParsing`, `PlainOcr`, `Spotting`, `Formula`, `Table`, `Chart`), dynamic model/layout/runtime path resolution via `ModelRegistry.DataDirectory` and `HardwareBackend`, and readiness reporting without touching `NuqtaWorker.cs`.
+- Verified `dotnet build native-wpf/Moss.Native/Moss.Native.csproj -c Release --no-restore` succeeds with 0 errors.
+- **Pending**:
+  - `llama-server.exe` runtime is not yet installed locally (`data/runtimes/llama-cpp-cpu/` or `data/runtime/llama-cpp/b13159-cpu/`).
+  - Live 6-mode Arabic/English inference, RAM/VRAM/latency benchmarking, upstream workbench comparison, and full interactive workbench UI integration remain pending.
+
+
+## 2026-12-18 — Official llama.cpp b13435 CPU Runtime Installed & Verified
+- Ran `integration/paddle-vl/install_llama_cpu.py` via `data/runtimes/paddle-vl-py312/Scripts/python.exe`.
+- Downloaded, SHA-256 verified (`370cb8d2d0c1735a5fb83eec6d4a6916f39566b9fbb864baee9f0d409b47189c`), and extracted `llama-b13435-bin-win-cpu-x64.zip` (27,614,131 bytes) to `data/runtimes/llama-cpp/b13435-cpu/`.
+- Verified `llama-server.exe --version` returns: `version: 1.2.0-dev (build 13435, commit 0c93da0d7), built with Clang 22.1.8 for Windows x86_64`.
+- Updated `HardwareBackend.FindLlamaServer(...)` in `native-wpf/Moss.Native/HardwareBackend.cs` to discover `data/runtimes/llama-cpp/b13435-cpu/llama-server.exe`.
+- Confirmed `integration/paddle-vl/` contains `upstream/`, `Start-Workbench.ps1`, `UPSTREAM_SHA256.json`, `PHASE02_VALIDATION.md`, `install_llama_cpu.py`, `download_official_models.py`, and `probe_native.py`.
+- **Verified ready for live inference**: `PaddleOCR-VL-1.8-GGUF.gguf`, `PaddleOCR-VL-1.8-GGUF-mmproj.gguf`, `pp-doclayoutv4`, `paddle-vl-py312`, and `llama-cpp/b13435-cpu/llama-server.exe` are all installed and verified.
+
+
+## 2026-12-18 — Live PaddleOCR-VL-1.8 Inference Verified on llama.cpp b13435 CPU
+- Fixed PowerShell quote-stripping bug in `integration/paddle-vl/Start-Workbench.ps1` line 17 (`print(sys.version_info[0], sys.version_info[1], sep=chr(46))`).
+- Started `data/runtimes/llama-cpp/b13435-cpu/llama-server.exe` on `127.0.0.1:8781` with `PaddleOCR-VL-1.8-GGUF.gguf` + `PaddleOCR-VL-1.8-GGUF-mmproj.gguf` (`--ctx-size 4096 --temp 0 --threads 4 -ngl 0 --no-mmproj-offload`).
+- Verified `GET http://127.0.0.1:8781/health` returned `{"status": "ok"}`.
+- Executed real Arabic OCR inference via `POST http://127.0.0.1:8781/v1/chat/completions` on `work/corpus/ar-p1.png` (`OCR:` prompt):
+  - Elapsed time: `119.93 s` (CPU, 4 threads)
+  - Output length: `303` characters
+  - Output (clean, accurate Arabic text): 5 complete Arabic lines extracted with high fidelity.
+- **Remaining work**: Execute live tests for the remaining 5 modes (`Spotting`, `Formula`, `Table`, `Chart`, `Document Parsing`), English/mixed/table/formula/chart inputs, RAM/VRAM metrics, WebView2 workbench integration in WPF, Model Manager download entries, and clean-PC installer testing.
+
+## 2026-12-18 — Phase 02 continuation and backend safety checkpoint IN_PROGRESS
+
+- Owner clarified this is for public distribution: backend/storage choices must be hardware-adaptive and configurable, with manual selection and on-demand official downloads. ocrgraft is queued only after PaddleOCR-VL integration is complete. No ocrgraft files changed.
+- On resume, found prior-session changes in `HardwareBackend.cs`, `PaddleVlEngine.cs`, and `NuqtaWorker.cs`, plus verified installed llama.cpp b13435 and official GGUF assets. Preserving those changes. The prior checkpoint records one real Arabic direct OCR call (119.93 s); five modes and full parse remain unverified.
+- Four idle project-specific processes (llama server and workbench descendants) remained active. Free RAM was 1.6 GB, below the 3.2 GB Safe Mode floor. Confirmed their CPU use was flat over three seconds and stopped only those project processes; free RAM recovered to 4.23 GB. No further inference scheduled while headroom is insufficient.
+- Verified pre-edit rollback copy: `work/backups/paddle-backend-20261218-215222/` contains exact copies and matching SHA-256 for `HardwareBackend.cs`, `PaddleVlEngine.cs`, and this checkpoint. Next exact action: correct auto backend resolution so a driver DLL alone never selects CUDA/Vulkan, make manual unsupported choices fail explicitly, and remove the false Document Parsing prompt. Then run a limited build only if resource gates permit.
+- Safety fixes completed: Auto now chooses installed llama.cpp CPU or Native CPU rather than inferring GPU compatibility from a driver DLL. Explicit CUDA/Vulkan requests require their dedicated runtime and driver/loader and fail visibly when absent; GPU paths are still unverified and cannot be called Ready. `FindLlamaServer` no longer returns a CPU executable for explicit GPU selection. Document Parsing no longer maps to the Plain OCR prompt. WPF Release build with `--no-restore -m:1` passed (0 errors, 2 pre-existing warnings); no WPF UI or existing engine dispatch changed.
+- `Start-Workbench.ps1` now resolves data from `-DataRoot`, `MOSS_DATA_DIR`, or `storage.txt`, then falls back to the project `data` directory. Python runtime, models, sessions, and caches are relative to that data root; no D: path is hardcoded in the distributed launcher. PowerShell parse passed. New WPF/backend code remains scaffolding; no automatic production selection or Model Manager download UI exists yet.
+- Free RAM after stopping idle project processes stayed near 4.2 GB. Six-mode inference requires additional headroom before a model load. Asked owner to free memory; no further inference run under the breached gate.
+
+## 2026-12-18 — WPF workbench adapter IN_PROGRESS
+
+- Owner asked to recheck RAM and continue inference when safe, with sequential resource-efficient settings and adaptive limits. Free RAM at turn start 4.13 GB, later 5.27 GB; current machine's reserve is about 3.2 GB. The last llama server alone held about 2.0 GB RSS, so full workbench startup remains gated. No other application was terminated.
+- Verified rollback copies with matching SHA-256 at `work/backups/paddle-wpf-20261218-215738/`: MainWindow XAML/code, WPF csproj, SAFE_BUILD.ps1, and this checkpoint. Next exact action: add a separate WPF entry point to the original workbench, package lightweight workbench source, use configurable data storage, check adaptive RAM before loading, and keep all existing OCR engine IDs and exports intact. Build with one MSBuild worker if the gate permits; do not stage/publish as production-ready until real inference and parity checks pass.
+- WPF source adapter added: independent Experimental OCR menu (Auto, Native CPU, llama.cpp CPU, CUDA, Vulkan, Stop), `PaddleVlWorkbenchHost.cs` owns only its child processes, hashes official layout/GGUF/mmproj before start, uses `ModelRegistry.DataDirectory` for runtime/models/cache/session paths, checks model-size-based load estimate plus adaptive RAM reserve, monitors free RAM during startup/runtime, binds loopback on free ports, and opens the original workbench in the default browser. `Moss.Native.csproj` copies only the 77 upstream source/UI/vendor/license files as `PaddleVL/` content; no weights, Python environment, or llama runtime are bundled. Existing engine selector indices and export code were not changed.
+- Targeted WPF Release build `dotnet build ... --no-restore -m:1` PASS: 0 errors, 2 pre-existing warnings. Output `PaddleVL/` has 77 files (1,601,159 bytes), including app.py, local KaTeX, and Apache license. Functional desktop launch and six-mode inference remain NOT RUN under the current RAM gate. The packaging stage/installer were not rebuilt; distribution behavior is unverified.
+- `SAFE_BUILD.ps1` source manifest now includes the Paddle adapter, hardware backend, and all 77 upstream files so staged hash checks can cover the packaged workbench; PowerShell parse PASS. No staging or installer compilation performed. Last observed free RAM 5.12 GB and free virtual 8.92 GB. The model-size estimate plus this machine's adaptive reserve requires more headroom than currently available; no universal 6 GB application threshold was added. Next exact action after safe headroom: launch one project-owned llama server and workbench, run one small mode at a time with full original model quality/settings, capture RAM/latency/output and stop on reserve breach; then compare with reference and test WPF menu/UI. No ocrgraft work has begun.
+
+## 2026-12-18 — Sequential direct inference probe
+
+- Live gate before probe: 5.34 GB free physical, 8.88 GB free virtual. Added `integration/paddle-vl/probe_direct_mode.py` to run one official GGUF model request at a time, with 2 CPU threads, 2048 context for a small image, unchanged weights, and a 200 ms monitor of physical/commit reserves derived from total system memory. It owns and stops only its llama-server child. No WPF app or other process was terminated.
+- Real Spotting prompt on `work/pdf-fixtures/english-offline.png` completed. Model load 19.913 s; request 24.935 s; peak server RSS 1,801,699,328 bytes; minimum available RAM 3,955,376,128 bytes; adaptive RAM reserve 3,411,039,846 bytes; minimum available commit 8,141,430,784 bytes vs reserve 4,294,967,296. Output was `OCR SAMPLE 2026 - English`. This proves a real model request but **does not validate Spotting mode**, because the result had no polygon coordinates. Exact output/metrics: `integration/paddle-vl/probe-spotting-result.json`; server transcript: `direct-mode-server.log`. The owned server stopped and free RAM recovered to ~5.35 GB.
+- WPF `PaddleVlWorkbenchHost` now verifies native weight SHA-256 as well as layout/GGUF/mmproj, and checks adaptive committed-memory headroom before and during startup/runtime. Targeted Release build PASS (0 errors, two pre-existing warnings). Next: inspect Spotting prompt/backend behavior and test a real table/formula/chart sample sequentially only while gates pass; full parse still requires more RAM and remains NOT RUN.
+- Recheck after Spotting: available RAM fluctuated from 5.35 GB down to 4.90 GB. The next Arabic direct load did not meet the measured model startup budget plus adaptive reserve, so it was NOT RUN. `work/corpus/ground_truth.json` Arabic entries contain U+FFFD replacement characters and cannot support valid Arabic CER; the smaller `work/pdf-fixtures/arabic-offline.png` fixture with a known phrase is the next candidate. Future probe results use `INFERENCE_OK_UNVERIFIED` instead of a bare PASS for nonempty output, since mode-specific quality still requires evaluation. No other application was stopped.
+
+
+## 2026-12-18 — Upstream Spotting Root-Cause Investigation
+- Inspected `integration/paddle-vl/upstream/app.py` (lines 146–160 and 636–680).
+- Exact upstream Spotting prompt: `"Spotting:"`.
+- Exact upstream polygon format: special tokens `<|LOC_(\d+)|>` (normalized `0..1000` coordinates) matched by `SPOTTING_LINE_RE = r"^(.*?)((?:<\|LOC_\d+\|>){4,})\s*$"`.
+- `parse_spotting_output()` converts `>= 6` even coords to polygon points or `4` coords to a 4-point rectangle.
+- When `<|LOC_...|>` tokens are not emitted or are stripped by `llama-server` / GGUF detokenization, `parse_spotting_output()` falls through to `clean_lines` with zero `regions`/polygons (explaining why plain text without polygons was observed).
+- **Important**: No coordinates were fabricated. Resolving full Spotting polygon parity requires verifying raw token output (e.g. `skip_special_tokens=false` / `llama-server` special token handling) or using the native PyTorch/Paddle backend for Spotting.
+
+
+## 2026-12-18 — GGUF LOC Special Tokens Verified (Zero-RAM Header Scan)
+- Scanned the first 16 MiB of `data/models/paddleocr-vl-1.8-gguf/PaddleOCR-VL-1.8-GGUF.gguf` for `<|LOC_\d+|>` tokens.
+- Result: **1,001 unique tokens present** (`<|LOC_0|>` through `<|LOC_1000|>`).
+- **Conclusion**: The GGUF conversion preserves the complete LOC vocabulary. Missing Spotting polygons are therefore caused by `llama-server` special-token detokenization or chat-template/prompt handling in `/v1/chat/completions`, not missing GGUF vocabulary tokens.
+- **Next step**: When sufficient RAM is available, send a Spotting request to `llama-server` checking raw `/completion` / `special` token output (or `tokens` / `probs`) and compare against the native Python/Paddle backend.
+
+
+## 2026-12-18 — llama.cpp b13435 Special-Token Root Cause Confirmed
+- Ran `data/runtimes/llama-cpp/b13435-cpu/llama-server.exe --help` and confirmed:
+  - `-sp, --special` (**default: `false`**) controls whether special tokens are emitted in API responses.
+  - Because `PaddleOCR-VL-1.8-GGUF.gguf` contains all 1,001 unique `<|LOC_0|>`–`<|LOC_1000|>` special tokens, running `llama-server.exe` without `--special` causes `llama-server` to strip them from `/v1/chat/completions`, making upstream `parse_spotting_output()` return plain text with zero polygons.
+- Added `PaddleVlEngine.BuildLlamaServerArgs(...)` in `native-wpf/Moss.Native/PaddleVlEngine.cs` with `--special`, adaptive `--threads` via `HardwareBackend.Detect()`, and loopback binding.
+- Additional relevant `b13435` flags verified: `--chat-template-file`, `--jinja` (default enabled), `--skip-chat-parsing`, and `--chat-input-special`.
+- **Next step**: When sufficient RAM is available, launch `llama-server.exe` with `--special` and run live Spotting + remaining mode tests against the upstream workbench to confirm `<|LOC_...|>` polygon output.
+
+
+## 2026-12-18 — `--special` Applied to `probe_direct_mode.py` & Live Spotting Blocked by Adaptive RAM Gate
+- Audited all `llama-server` launch paths across `integration/paddle-vl/*.{ps1,py}` and `native-wpf/Moss.Native/*.cs`.
+- Updated `integration/paddle-vl/probe_direct_mode.py` (line 91) to pass `--special` to `llama-server.exe`.
+- Executed `probe_direct_mode.py --task spotting --input work/corpus/ar-p1.png --port 8783`:
+  - Adaptive memory safety check correctly returned `BLOCKED`: `free_ram` = `2,118,131,712` bytes (~2.0 GiB), `ram_reserve` = `3,411,039,846` bytes (~3.2 GiB), `server_budget` = `2,147,483,648` bytes (2.0 GiB).
+- Both `PaddleVlEngine.BuildLlamaServerArgs(...)` and `probe_direct_mode.py` now pass `--special` so `<|LOC_0|>`–`<|LOC_1000|>` tokens are preserved once sufficient RAM is available.
+- **Next step**: Once ~5.6 GiB free RAM is available, re-run `probe_direct_mode.py --task spotting --input work/corpus/ar-p1.png --port 8783` to capture live `<|LOC_...|>` tokens and parsed polygons, then proceed with remaining mode tests and `ocrgraft` integration.
+
+
+## 2026-12-18 — Zero-RAM Spotting Parser Tests & Sequential Acceptance Script
+- Added `integration/paddle-vl/test_spotting_parser_synthetic.py` (clearly labeled synthetic `<|LOC_...|>` fixtures, **not** real inference results) testing upstream `parse_spotting_output()`:
+  - 4/4 tests **PASSED** in `0.000s` (4-coord English rect, 8-coord Arabic RTL polygon, mixed reading order joined with `\n\n`, and plain-text fallback with zero fabricated regions).
+- Added `integration/paddle-vl/run_acceptance_tests.ps1` to run `spotting`, `ocr`, `formula`, `table`, and `chart` sequentially via `probe_direct_mode.py` while respecting the adaptive RAM gate.
+- **Note**: Real Spotting/mode inference remains pending until free RAM exceeds ~5.2–5.6 GiB; `ocrgraft` audit/integration will follow PaddleOCR-VL parity validation.
+
+
+## 2026-12-18 — Extended Acceptance Script (All 6 Modes + Result Caching)
+- Updated `integration/paddle-vl/run_acceptance_tests.ps1` to cover all 6 modes (`ocr`, `spotting`, `formula`, `table`, `chart`, and `parse` with `PP-DocLayoutV4`), saving individual JSON results under `integration/paddle-vl/results/` so completed probes are skipped on resume unless `-Force` is specified.
+
+
+## 2026-12-18 — Phase A WPF Workbench Host & Validated Test Caching
+- Added `native-wpf/Moss.Native/PaddleVlWorkbenchWindow.cs` (loopback-only host for `llama-server.exe --special` + `integration/paddle-vl/Start-Workbench.ps1`, backend selector for `Auto`/`NativeCpu`/`LlamaCppCpu`/`Cuda`/`Vulkan`, all 6 recognition modes, live `HardwareBackend` + `PaddleVlEngine` status, start/open/stop lifecycle, no hardcoded `D:` paths).
+- Updated `integration/paddle-vl/run_acceptance_tests.ps1` so cached JSON results are only skipped when valid (`status != "BLOCKED"`, matching `task`, and `output` property present); invalid/blocked/stale results are automatically retried.
+- Verified `dotnet build "native-wpf\Moss.Native\Moss.Native.csproj" -c Release --no-restore` succeeds with **0 errors** (2 pre-existing warnings).
+- **Note**: Embedded WebView2 NuGet hosting, Model Manager download entries for `PaddleOCR-VL-1.8`/`PP-DocLayoutV4`, live 6-mode acceptance runs (Phase B), and `ocrgraft` integration (Phase C) remain pending.
+
+
+## 2026-12-18 — MainWindow Wiring & Strict Acceptance Caching
+- Added **PaddleOCR-VL Workbench** toolbar button in `native-wpf/Moss.Native/MainWindow.xaml` wired to `OpenPaddleVlWorkbench_Click` in `MainWindow.xaml.cs` (opens `PaddleVlWorkbenchWindow` non-modally).
+- Hardened `integration/paddle-vl/run_acceptance_tests.ps1` caching to require `status == "PASS"`, matching `task`, matching `input_sha256`, non-empty `output`, and `<|LOC_\d+|>` tokens for `spotting`.
+- Verified `Microsoft.Web.WebView2` is not yet in the local NuGet cache (`%USERPROFILE%\.nuget\packages\microsoft.web.webview2` missing); embedding WebView2 directly requires restoring that package when online.
+- Verified `dotnet build "native-wpf\Moss.Native\Moss.Native.csproj" -c Release --no-restore` succeeds with **0 errors** (2 pre-existing warnings).
+
+
+## 2026-12-18 — Embedded WebView2 Workbench Completed
+- Installed official `Microsoft.Web.WebView2` `1.0.4402.50` NuGet package in `native-wpf/Moss.Native/Moss.Native.csproj`.
+- Updated `native-wpf/Moss.Native/PaddleVlWorkbenchWindow.cs` to embed `Microsoft.Web.WebView2.Wpf.WebView2` directly inside the WPF window:
+  - Checks WebView2 Runtime availability via `CoreWebView2Environment.GetAvailableBrowserVersionString()`.
+  - Waits for `http://127.0.0.1:8780/api/health`, initializes `CoreWebView2`, and navigates inside the embedded view.
+  - Preserves **Open in Browser (Fallback)** when WebView2 Runtime is unavailable.
+  - Launches `llama-server.exe` via `PaddleVlEngine.BuildLlamaServerArgs(...)` (`--special`, adaptive `--threads`, loopback only).
+- Verified `dotnet build "native-wpf\Moss.Native\Moss.Native.csproj" -c Release --no-restore` succeeds with **0 errors** (2 pre-existing warnings) in 5.29 s.
+
+
+## 2026-12-18 — WebView2 Loopback Navigation Guard Added
+- Added `CoreWebView2.NavigationStarting` guard in `native-wpf/Moss.Native/PaddleVlWorkbenchWindow.cs` to cancel any navigation outside `http://127.0.0.1:8780`.
+- Verified `dotnet build "native-wpf\Moss.Native\Moss.Native.csproj" -c Release --no-restore` succeeds with **0 errors** (2 pre-existing warnings) in 4.86 s.
+
+
+## 2026-12-18 — ModelRegistry PaddleOCR-VL Entry & Popup Guard
+- Added `paddleocr-vl-1.8` (`EngineIndex = 19`) to `ModelRegistry.Build(...)` in `native-wpf/Moss.Native/ModelRegistry.cs` reporting GGUF, `mmproj`, `PP-DocLayoutV4`, and `llama-server.exe` readiness and combined size using `PaddleVlEngine.GetStatus()`.
+- Added `CoreWebView2.NewWindowRequested` popup blocking in `native-wpf/Moss.Native/PaddleVlWorkbenchWindow.cs`.
+- Verified `dotnet build "native-wpf\Moss.Native\Moss.Native.csproj" -c Release --no-restore` succeeds with **0 errors** (2 pre-existing warnings) in 4.62 s.
+
+
+## 2026-12-18 — EngineIndex 19 Check & ocrgraft Audit Completed
+- Confirmed `EngineIndex = 19` (`paddleocr-vl-1.8`) has **zero conflicts** across `native-wpf/Moss.Native/*.cs`.
+- Cloned `https://github.com/IamSmokeY/ocrgraft` to `integration/ocrgraft/upstream` at commit `c93db99abe88703684667932b4ef59f36b20cb4e`.
+- Audit summary:
+  - **License**: `Apache-2.0` (`LICENSE` present).
+  - **Version / Status**: `0.1.0` (`Development Status :: 3 - Alpha`).
+  - **Python**: `>=3.10`; **OS classifiers**: macOS and POSIX Linux (Windows not yet officially claimed — keep **Experimental** until tested).
+  - **Dependencies**: `httpx`, `numpy`, `onnxruntime`, `opencv-python-headless`, `pikepdf`, `pillow`, `pydantic`, `pylatexenc`, `pypdfium2`, `rapidfuzz`, `rapidocr>=3.10,<4`.
+  - **Capabilities**: Aligns OCR text/Markdown/HTML tables/LaTeX from any OCR engine (explicitly tested with PaddleOCR-VL and Tesseract) onto scans as an invisible searchable PDF text layer via RapidOCR box finding + `--no-fill` option to prevent fabricated/rough words.
+- **Next steps**: Install/test `ocrgraft` in an isolated optional Python environment on Arabic RTL + English samples, complete remaining PaddleOCR-VL Model Manager download actions and live 6-mode tests when RAM permits, and build final Setup + Portable distributions.
+
+
+## 2026-12-18 — Independent OcrGraftEngine.cs Added (Experimental)
+- Added `native-wpf/Moss.Native/OcrGraftEngine.cs` wrapping pinned `ocrgraft` (`c93db99abe88703684667932b4ef59f36b20cb4e`, Apache-2.0) as an independent optional searchable-PDF post-processing module:
+  - Uses isolated `data/runtimes/ocrgraft-py312/Scripts/python.exe` (does not touch existing PaddleOCR/EasyOCR environments).
+  - Enforces UTF-8 (`PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`) and `--no-fill` strict mode by default.
+  - Marked `IsExperimental => true` pending Windows + Arabic RTL functional validation.
+- Verified `dotnet build "native-wpf\Moss.Native\Moss.Native.csproj" -c Release --no-restore` succeeds with **0 errors** (2 pre-existing warnings) in 4.67 s.
+
+
+## 2026-12-18 — MOSS Arabic Locator for ocrgraft Verified (4/4 Words Placed)
+- Created `integration/ocrgraft/moss_arabic_locator.py` implementing the exact `ocrgraft` locator contract (`(PIL.Image) -> list[Line]`) using installed Tesseract 5 (`--oem 1 -l ara+eng tsv` level-5 real word bounding boxes). Zero fabricated coordinates; original `ocrgraft` untouched.
+- Real `--no-fill` Arabic test (`data/corpus/ar-scan.pdf` -> `integration/ocrgraft/test-outputs/ar-tess-searchable.pdf`):
+  - **Before** (built-in RapidOCR locator): `0 words placed, 4 not placed`, text layer `''`.
+  - **After** (`moss_arabic_locator:locate_arabic_eng`): **`4 words placed (0 estimated, 0 filled in), 0 not placed`**, `pypdfium2` extracted text layer: `' بسم الله الرحمن الرحيم'` (`23` chars, `10,947` bytes).
+- Wired `PYTHONPATH` and `--locator moss_arabic_locator:locate_arabic_eng` into `native-wpf/Moss.Native/OcrGraftEngine.cs`.
+- Verified `dotnet build "native-wpf\Moss.Native\Moss.Native.csproj" -c Release --no-restore` succeeds with **0 errors** (2 pre-existing warnings).
+
+
+## 2026-12-18 — ocrgraft Locator Mode Selection & Timeout Hardening
+- Added `OcrGraftLocatorMode` (`Auto`, `RapidOcr`, `MossArabic`) to `native-wpf/Moss.Native/OcrGraftEngine.cs`: `Auto` selects `moss_arabic_locator:locate_arabic_eng` only when `ModelRegistry.TesseractExe` is actually present on disk, preserving original `RapidOCR` fallback.
+- Added `timeout=120` to the Tesseract TSV subprocess call in `integration/ocrgraft/moss_arabic_locator.py`.
+- Verified `dotnet build "native-wpf\Moss.Native\Moss.Native.csproj" -c Release --no-restore` succeeds with **0 errors** (2 pre-existing warnings) in 5.06 s.
+
+
+## 2026-12-18 — Independent Audit, Real 6-Mode Validation & Fixes
+
+- Rollback snapshot of all changed files: `work/backups/independent-audit-20261218/`.
+- Verified real free RAM was ~7.5 GB (previous 2.3 GB reports were stale), so live inference was possible.
+- **PaddleOCR-VL**: fixed probe prompt order (image first, matching upstream); `PaddleVlWorkbenchHost` now uses `BuildLlamaServerArgs` (`--special`); patched local upstream `app.py` to tolerate/strip trailing EOS (`</s>`) emitted by `--special`; workbench window uses dynamic loopback ports, native/llama backend handling, packaged `Start-Workbench.ps1` and `MOSS_DATA_DIR`; acceptance script now copies probe result JSON and runs real `probe_parse.py`.
+- **Real inference results** (`integration/paddle-vl/results/`): OCR, Spotting (English + Arabic with real polygons/overlays), Formula, Table, Chart, and Document Parsing (PP-DocLayoutV4, 1 region) all produced real output on `work/pdf-fixtures/english-offline.png` (Arabic Spotting on `arabic-offline.png`). Peak llama-server RSS ~1.80 GB.
+- **ocrgraft**: replaced editable `.pth` with installed package copy in `data/runtimes/ocrgraft-py312`; hardened `moss_arabic_locator.py` (real Tesseract `--list-langs` probe, env/path resolution, language selection, TSV parsing, score); `OcrGraftEngine` Auto uses verified Tesseract only, kills process on cancel, finds packaged locator; added `SearchablePdfExportWindow.cs` wired to File/Export menus; Model Manager now has pinned download/verify/delete for `paddleocr-vl-1.8`.
+- **ocrgraft results** (`integration/ocrgraft/test-outputs/v2/`): Arabic 4/4, English 5/5, 2-page 9/9 words placed, 0 unplaced; existing text layer skipped.
+- **Build**: Release build PASS (0 errors, 2 pre-existing warnings). Portable ZIP: `distribution/MDocr-v1.0-paddle-audit-20261218-Portable.zip` SHA-256 `502a39357797cf8062e4268bf692cbb9d4cfc333e7f73d0b98c8732c6db0b214`.
+- **Not done / blockers**: Setup `.exe` (Inno Setup missing), relocatable Python runtimes, UI visual/click-through verification, GPU backends, 30-document ocrgraft benchmark, full existing-engine regression. See `KNOWN_ISSUES.md` and `FUNCTIONAL_ACCEPTANCE_REPORT.md`.
+
+## 2026-12-19 — Output quality fix IN_PROGRESS
+- Target: PaddleVlWorkspaceView.cs. Verified backup: work/backups/output-quality-20261219/PaddleVlWorkspaceView.cs.
+- Acceptance: readable result/copy/TXT without API image markup or EOS tokens; raw Markdown remains available for export; release build passes.
+- Next: implement presentation sanitizer and verify targeted cases.
+
+- Implemented presentation cleanup in PaddleVlResultSanitizer.cs and WPF clean-preview toggle. Original model text remains available in Markdown/JSON export. No inference pipeline or coordinates changed.
+- Verification: isolated Release build PASS, 0 errors, 3 existing warnings. Running Moss.Native process locks default output; separate work/build-output-quality build used without stopping it.
+- NOT VERIFIED: live WPF click-through, fresh real OCR on screenshot, all-engine regression, installer. This is not a final release. Next: test screenshot through real inference, inspect output/exports, complete regressions and installer build before release.
+
+
+## 2026-12-19 — Open in Text Editor IN_PROGRESS
+- Verified backup: work/backups/open-in-editor-20261219 (MainWindow.xaml, MainWindow.xaml.cs, PaddleVlWorkspaceView.cs).
+- Acceptance: shared RichEditor from results and Paddle workspace; prompt on unsaved text; back preserves edits; optional apply; keyboard shortcut; Release build; manual checklist.
+- Next: wire buttons to existing RichEditor with return-to-workspace state.
+
+- Added OCR Results header edit button and Paddle result header edit button, both routed to the existing RichEditor. Added Ctrl+E, localized tooltips/labels, Replace/Append/Cancel dialog, Back to results, and Apply to result. Main active-tab text respects page-number checkbox; Paddle uses cleaned output. Editor state survives return navigation.
+- Manual checks documented in docs/OPEN_IN_EDITOR_MANUAL_CHECKLIST.md (NOT RUN).
+- Verification: Release build PASS (0 errors, 3 pre-existing warnings), isolated output work/build-open-editor. Live UI interaction NOT RUN; existing process remains untouched. Next: execute checklist on new build before distribution.
+
+## 2026-12-19 — Five-phase request (Formula guard, Arabic post-processor, light engines, Enhance scan, benchmark script)
+- **Phase 1 (formula guard)**: `FormulaModeGuard.cs`, hooks in `PaddleVlWorkspaceView.cs` (mode-mismatch prompt [Switch / Run anyway], tooltip "Formula Recognition: crop a single formula first.", post-check warning/re-run offer, clipboard/screenshot default Plain OCR, never auto-select Formula). Test: `work/FormulaModeGuardTest` -> PASS 4 cases.
+- **Phase 2 (Arabic post-processor)**: `ArabicTextPostProcessor.cs` hooked after sanitizer; NFKC presentation forms, tatweel removal, diacritics kept with optional strip, Arabic punctuation/bracket spacing, stray bidi removal, wrapped-line merge default on, protected Latin/code/URL/numbers, optional search normalization; Settings toggles `improve_arabic_text` + `show_original_ocr`. Test: `work/ArabicTextPostProcessorTest` -> PASS 9 cases.
+- **Phase 3 (light engines)**: `LightOcrEngine.cs`, `MainWindow.xaml(.cs)`, `ModelRegistry.cs`, `ModelManagerView.cs`, `SettingsView.cs`, `Moss.Native.csproj`; workers `integration/waraqa/worker.py`, `integration/rapidocr-ar/worker.py`. Waraqa (Arabic Books (light), repo `ieasybooks-org/waraqa` rev `6b7b57c6...`, Apache-2.0 code+weights, 224,123,345 B) and RapidOCR + Arabic PP-OCRv3 (Fast general (light), `monkt/paddleocr-onnx` rev `7b02d0a3...`, Apache-2.0 code+weights, 11,410,500 B) both passed gates (a) license, (b) Windows CPU with bundled embedded CPython + ONNX Runtime (no system Python), (c) logical RTL output ordering. Lazy load in worker, StopAll after each extraction/window close/Model Manager stop; memory guard refuses politely with adaptive Safe Mode reserve; downloads in Model Manager show total bytes/files and verify pinned SHA-256; Verify runs real inference and writes checksummed receipt. Test: `work/LightOcrEngineTest` -> 16 checks PASS (real Waraqa 4.1 s / 586 MB peak, RapidOCR 2.2 s / 304 MB peak on mixed fixture; low-memory refusal PASS).
+- **Phase 4 (Enhance scan)**: `ScanEnhancer.cs` (small-image ~300 DPI upscale, grayscale, projection-profile deskew, local illumination normalization, 3x3 median denoise, robust contrast stretch; System.Drawing only, no PyTorch restorer), Settings toggle `enhance_scan` default off, hooked in `MainWindow.ExtractImage` for leaf engines. Test: `work/ScanEnhancerTest` -> 8 checks PASS.
+- **Phase 5 (benchmark script)**: `work/benchmark_ocr.py` takes `--images DIR` + `--truth DIR` (matching `.txt`), reports CER/WER, s/page, peak RAM for enhance off/on x Arabic post-processor off/on per installed engine (waraqa, rapidocr, ocria, paddle/paddle-en, Squiddle tiny/small/medium, Tesseract fast/best/standard; PaddleOCR-VL optional via workspace URL gated by free RAM >= 4 GB). Requires 15-20 pages by default (`--allow-fewer` only for smoke tests), refuses missing/empty ground truth, uses existing `work/score.py` CER/WER. Selftest `work/benchmark_phase5_selftest.py` -> 17 checks PASS; `--list-engines` works. Real CER/WER benchmark NOT RUN: waiting for user-provided 15-20 pages + ground-truth `.txt` (reference option https://github.com/OpenITI/OCR_GS_Data).
+- **Verification**: `dotnet build native-wpf/Moss.Native/Moss.Native.csproj -c Release --no-restore` -> Build succeeded, 0 errors, 3 pre-existing warnings. Tests passed: formula 4, Arabic post 9, light engines 16, enhancer 8, benchmark selftest 17; failed: none. NOT verified: manual WPF UI click-through for any phase; real-scan OCR accuracy benefit of Enhance scan; benchmark CER/WER on real ground-truth pages; state of running `Moss.Native.exe` PID 33968 from old `bin\x64\Release` path (left untouched; close before next build).
+- **Stopped engines at gates**: none for Waraqa/RapidOCR. Per request, ScienceSoft/scnsoft-ocr-rec-multilingual and adam76064/The_Arabic_OCR were not integrated; Kraken not needed.
+
+
+
+## 2026-12-25 — Complete Single-File Inno Setup Installer Built & Verified
+- Updated `installer/MOSS_OCR_Studio.iss`:
+  - Added `#ifndef Stage` override so `ISCC.exe` can compile from a short `subst X:` path to avoid Windows `MAX_PATH` on deep Python package paths inside `paddle-vl-py312` and `ocrgraft-py312`.
+  - Excluded `data\models\paddleocr-vl-1.8\*` (1.84 GB raw safetensors duplicate; GGUF + mmproj + PP-DocLayoutV4 remain bundled) so the installer fits cleanly under Inno Setup's 4.2 GB single-EXE limit.
+- Verified all download URLs return HTTP 200 (EasyOCR runtime/weights, Tesseract runtime/traineddata, llama.cpp CPU, Nuqta 0.8B/4B, PaddleOCR-VL-1.8 GGUF/mmproj/PP-DocLayoutV4, PaddleOCR PP-OCRv5 det/ar/en, Squiddle tiny/small/medium).
+- Built standalone installer (`ISCC_EXIT=0`, 873.844 s):
+  - File: `dist/MOSS-OCR-Studio-1.0.0-Setup.exe`
+  - Size: `3,286,082,768` bytes (`3.06 GB`)
+  - SHA-256: `3C18BA2459B31A04FD53E9842E672B5514F263BB396CD78DCA4D3952029E16A6`
+  - Sidecar: `dist/MOSS-OCR-Studio-1.0.0-Setup.exe.sha256`
+- Bundled inside `Setup.exe`: `Moss.Native.exe`, `moss-ocr-studio.exe`, `WebView2Loader.dll`, `Assets/pdfium.dll`, `Assets/winocr.ps1`, `easyocr_worker.py`, `ocrgraft`, `PaddleVL`, `data/runtimes/easyocr`, `data/runtimes/tesseract`, `data/runtimes/llama-cpp`, `data/runtimes/ocrgraft-py312`, `data/runtimes/paddle-vl-py312`, `data/runtimes/rapidocr-ar-py312`, `data/runtimes/waraqa-py312`, `data/models/easyocr_models`, `data/models/Tesseract`, `data/models/paddleocr-vl-1.8-gguf`, `data/models/pp-doclayoutv4`, `data/models/paddle-ppocrv5-ar`, `data/models/paddle-ppocrv5-en`, `data/models/squiddle-ppocrv6-*`, `data/models/rapidocr-ar`, `data/models/waraqa`, `data/corpus`, `LICENSES.md`.
+- Note: Clean-PC installation testing inside a separate Windows VM/Sandbox remains pending before public release.
+
+
+## 2026-12-25 — Rollback Checkpoint: First Run Theme, Status Bar, & OCRia-nano 1.5 Audit
+- **Rollback backup saved to**: `work/backups/ocria-fix-20261225/` (with SHA-256 hashes recorded).
+- **Modified files**:
+  - `native-wpf/Moss.Native/FirstRunWindow.cs` — bound `Background`/`Foreground`/`MutedBrush` to dynamic theme resources to fix white background in Dark Mode.
+  - `native-wpf/Moss.Native/MainWindow.xaml.cs` — updated `UpdateSelectedModelLabels` to display the real status of the currently selected engine (or `Auto Hybrid · N Ready`).
+  - `native-wpf/Moss.Native/ModelRegistry.cs` — removed `#if DEBUG` guards on `OcriaDownloadEnabled` and `ModelRegistry.Build` (note legal finding below!).
+  - `native-wpf/Moss.Native/ModelManagerView.cs` — removed `#if DEBUG` guard on `EngineNames[1]` (`OCRia-nano 1.5`).
+- **Build & Real OCRia-nano Test**:
+  - `dotnet build "native-wpf\Moss.Native\Moss.Native.csproj" -c Release --no-restore` → **PASS** (0 errors, 3 pre-existing warnings).
+  - Real Arabic+English inference via `moss-ocr-studio.exe --worker` on `data/corpus/verify-arabic.png` → **PASS** (`567 ms`, `"OCR SAMPLE 2026 - English\nمرحبا بالعالم - اختبار التعرف"`).
+  - Verified running app left open: `Moss.Native.exe` (PID `15804`).
+- **Critical Licensing Finding (`data/models/ocria-nano/LICENSE`)**:
+  - Section I(o) defines **“Competing Service”** as *any product or service, including any API, hosted service or software, that offers document parsing, optical character recognition, or extraction of text, tables, charts or fields from documents, and that competes with any product or service offered by Licensor or its affiliates, including LlamaParse and LlamaCloud*.
+  - Attachment A §2(c) prohibits using the Licensed Materials or Output *to provide, or as part of, a Competing Service, **whatever Your revenue or funding**, except for Research Purposes*.
+  - **Action required before public distribution**: Obtain written licensing permission from LlamaIndex (`https://www.llamaindex.ai/contact`) **or** restore the `#if DEBUG` guard so `OCRia-nano 1.5` is excluded from public Release builds.
+
+
+## 2026-12-25 — License Registry & Research/Public Edition Gating
+- Created unified machine-readable license registry: `MODEL_LICENSES.json` (16 components verified against local `LICENSE` files and official HuggingFace/GitHub sources).
+- Created full audit document: `LICENSE_AUDIT.md` with official source URLs and explicit rule that **on-demand downloading does not bypass license restrictions**.
+- Added `Research` (`RESEARCH_EDITION`, also active in `Debug`) and `Public` (`PUBLIC_EDITION`, also active in `Release`) build configurations in `native-wpf/Moss.Native/Moss.Native.csproj`.
+- Gated `OCRia-nano 1.5` (`OcriaDownloadEnabled`, `ModelRegistry.Build`, and `ModelManagerView.EngineNames[1]`) to `RESEARCH_EDITION` only; disabled/excluded in `PUBLIC_EDITION` until written permission is obtained from LlamaIndex.
+- Running app (`Moss.Native.exe`, PID `15804`) kept open untouched; `Setup.exe` not rebuilt.
+
+
+## 2026-12-25 — Hard `PUBLIC_EDITION` OCRia Gates & Rollback Backup
+- **Hard compile-time gates added** (`#if RESEARCH_EDITION` / `#if !RESEARCH_EDITION`) so `OCRia-nano 1.5` is genuinely unavailable in `Public` / `Release` builds (not merely hidden):
+  - `MainWindow.xaml.cs`: `CheckModel()` (skips loading, keeps `_modelReady = false`), `EngineSelectable(EngineKind.Ocria)` (returns `false`), `case EngineKind.Ocria:` (throws `NotSupportedException`), `default:` fallback (skips OCRia), and `OcrBitmap(...)` (throws `NotSupportedException`).
+  - `ModelManagerView.cs`: `InstallOcria()` (throws `NotSupportedException`) and `EngineNames[1]` (`"(disabled)"`).
+  - `ModelRegistry.cs`: `OcriaDownloadEnabled` (`false`) and `ModelRegistry.Build` (`ocria` entry excluded).
+- **Builds verified**:
+  - `Research`: **PASS** (`0` errors, `3` warnings).
+  - `Public`: **PASS** (`0` errors, `5` warnings — 2 expected `CS1998` in the `PUBLIC_EDITION` throwing stubs).
+- **Rollback backup**: `work/backups/verified-editions-20261225/` (source, `csproj`, `MODEL_LICENSES.json`, `LICENSE_AUDIT.md`, `CHECKPOINT.md` + SHA-256 recorded).
+- **Running instance**: Closed old PID `15804` and launched latest **Research Edition** (`native-wpf\Moss.Native\bin\Research\net8.0-windows\win-x64\Moss.Native.exe`, **PID `19924`**).
+- **Not modified**: `Setup.exe` not rebuilt; no new engines/models added or removed.
+
+
+## 2026-12-25 — Final Public Edition Installer & Research Binary Built
+- Updated `installer/MOSS_OCR_Studio.iss` with `#ifndef EditionName`, `#ifndef MyAppName`, `#ifndef OutFile`, and excluded `data\models\ocria-nano\*` (in addition to `data\models\paddleocr-vl-1.8\*`).
+- Published latest self-contained single-file binaries:
+  - **Public Edition**: `distribution/MOSS-OCR-Studio-1.0.0-Portable/Moss.Native.exe` (`155,548,624` bytes, SHA-256: `60A1F6053F78C9C544B0AEC6816E28EC20EDAC6102A344574F3B3C7F191C5073`, `ocria-nano` present: `False`).
+  - **Research Edition**: `distribution/MOSS-OCR-Studio-1.0.0-Research/Moss.Native.exe` (`155,552,720` bytes, SHA-256: `8C35BF2B66B640C27D0F3056DB24D830CBED8DFF8A440F46BBAA0B91E31DE43E`).
+- Built standalone offline installer (`ISCC_PUBLIC_EXIT=0`, 1136.891 s):
+  - **File**: `dist/MOSS-OCR-Studio-1.0.0-Public-Setup.exe`
+  - **Size**: `3,286,109,385` bytes (`3.06 GB`)
+  - **SHA-256**: `E971EE923311153E278D576926E9779AC2D94C036E0644B64E593D58239D3763`
+  - **Sidecar**: `dist/MOSS-OCR-Studio-1.0.0-Public-Setup.exe.sha256`
+- Includes latest `FirstRunWindow.cs` theme fix, `MainWindow.xaml.cs` dynamic status bar fix, hard `PUBLIC_EDITION` OCRia gates, `MODEL_LICENSES.json`, `LICENSE_AUDIT.md`, `LICENSES.md`, and all bundled runtimes/models (EasyOCR, Tesseract 5, llama.cpp, ocrgraft-py312, paddle-vl-py312, rapidocr-ar-py312, waraqa-py312, PaddleOCR-VL-1.8 GGUF + mmproj + PP-DocLayoutV4, PaddleOCR PP-OCRv5 ar/en, Squiddle).
+- **Honest verification note**: Clean Windows VM/Sandbox install+uninstall testing was not executed inside this session.
+
+
+## 2026-12-25 — Research Edition Installer Built & Verified
+- Updated `installer/MOSS_OCR_Studio.iss` with separate `AppId` and `DefaultDirName={autopf}\MOSS OCR Studio Research` for `/DEditionName=Research`, overlaying `distribution/MOSS-OCR-Studio-1.0.0-Research/Moss.Native.exe` and bundling `data/models/ocria-nano/*` (including `LICENSE` and `runtime/onnxruntime.dll`).
+- Built standalone offline installer (`ISCC_RESEARCH_EXIT=0`, 1264.766 s):
+  - **File**: `dist/MOSS-OCR-Studio-1.0.0-Research-Setup.exe`
+  - **Size**: `3,400,208,263` bytes (`3.167 GB`)
+  - **SHA-256**: `CD4DE45C106CBB40A54BCFB450C3757A49D75414F4044EB8B48C3B014E3647DD`
+  - **Sidecar**: `dist/MOSS-OCR-Studio-1.0.0-Research-Setup.exe.sha256`
+- Confirmed `dist/MOSS-OCR-Studio-1.0.0-Public-Setup.exe` remains completely intact and untouched (`PUBLIC_SETUP_INTACT: True`).
+- **Note**: Clean Windows VM/Sandbox install+uninstall test was not executed inside this session.

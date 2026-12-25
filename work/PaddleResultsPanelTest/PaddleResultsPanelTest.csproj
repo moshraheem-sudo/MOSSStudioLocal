@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <StartupObject>Program</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Moss.Native">
+      <HintPath>../../native-wpf/Moss.Native/bin/Release/net8.0-windows/win-x64/Moss.Native.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

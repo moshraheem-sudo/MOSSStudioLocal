@@ -6,9 +6,46 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <ApplicationIcon>Assets\MDocr.ico</ApplicationIcon><UseWindowsForms>true</UseWindowsForms><PlatformTarget>x64</PlatformTarget><RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <Product>MDocr</Product><Title>MDocr v1.0</Title><Description>MDocr document OCR application</Description><Version>1.0.0</Version><FileVersion>1.0.0.0</FileVersion>
+    <Configurations>Debug;Release;Research;Public</Configurations>
+    <ApplicationIcon>Assets\MDocr.ico</ApplicationIcon><ApplicationManifest>app.manifest</ApplicationManifest><UseWindowsForms>true</UseWindowsForms><PlatformTarget>x64</PlatformTarget><RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Product>MOSS OCR Studio</Product><Title>MOSS OCR Studio</Title><Description>MOSS OCR Studio document OCR application</Description><Version>1.0.0</Version><FileVersion>1.0.0.0</FileVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Research'">
+    <DefineConstants>$(DefineConstants);RESEARCH_EDITION</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' Or '$(Configuration)' == 'Public'">
+    <DefineConstants>$(DefineConstants);PUBLIC_EDITION</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup><Content Include="Assets\pdfium.dll"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content><Content Include="Assets\winocr.ps1"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content><Resource Include="Assets\MDocr.ico" /></ItemGroup>
+  <ItemGroup>
+    <Content Include="..\..\integration\paddle-vl\upstream\**\*">
+      <Link>PaddleVL\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\integration\paddle-vl\Start-Workbench.ps1">
+      <Link>PaddleVL\Start-Workbench.ps1</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\integration\ocrgraft\moss_arabic_locator.py">
+      <Link>ocrgraft\moss_arabic_locator.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\integration\waraqa\worker.py">
+      <Link>LightOCR\waraqa_worker.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\integration\rapidocr-ar\worker.py">
+      <Link>LightOCR\rapidocr_worker.py</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+  </ItemGroup>
 </Project>

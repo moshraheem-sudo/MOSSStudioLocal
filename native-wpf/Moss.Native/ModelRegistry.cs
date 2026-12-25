@@ -86,6 +86,15 @@ public sealed class EasyOcrProbeResult
 
 public static class ModelRegistry
 {
+    // On-demand downloading does not bypass the OCRia-nano Modified OpenRAIL-M license.
+    // Enabled only in RESEARCH_EDITION (Debug/Research); disabled in PUBLIC_EDITION (Release/Public).
+    // See LICENSE_AUDIT.md and MODEL_LICENSES.json.
+#if RESEARCH_EDITION
+    public static bool OcriaDownloadEnabled => true;
+#else
+    public static bool OcriaDownloadEnabled => false;
+#endif
+
     public static string DataDirectory => MainWindow.ResolveDataDirectory();
 
     public static string OcriaDirectory => Path.Combine(DataDirectory, "models", "ocria-nano");
@@ -126,6 +135,18 @@ public static class ModelRegistry
         }
     }
     public static string EasyOcrDirectory => Path.Combine(DataDirectory, "models", "easyocr_models");
+    public static string EngineProfileSuggestion()
+    {
+        try
+        {
+            var hw = HardwareBackend.Detect();
+            var gb = hw.TotalPhysicalRamBytes / 1073741824d;
+            if (hw.TotalPhysicalRamBytes > 0 && hw.TotalPhysicalRamBytes < 8L * 1024 * 1024 * 1024)
+                return $"Engine profile suggestion: PC memory {gb:F1} GB (< 8 GB) — use OCRia-nano 1.5 or a light CPU engine (Arabic Books / Fast general). PaddleOCR-VL needs more memory.";
+            return $"Engine profile suggestion: PC memory {gb:F1} GB — PaddleOCR-VL is suitable for complex documents; OCRia-nano or light engines are faster for simple pages.";
+        }
+        catch { return "Engine profile suggestion: use OCRia-nano or a light engine on small PCs; use PaddleOCR-VL for complex documents."; }
+    }
     public static string Nuqta08Directory => Path.Combine(DataDirectory, "models", "nuqta-0.8b");
     public static string Nuqta4bDirectory => Path.Combine(DataDirectory, "models", "nuqta-4b");
     public static string NuqtaRuntimeDirectory => Path.Combine(DataDirectory, "runtime", "llama-cpp", "b13159-cpu");
@@ -297,35 +318,12 @@ public static class ModelRegistry
         if (File.Exists(portablePy)) return portablePy;
         var privatePython = Path.Combine(DataDirectory,"runtime","easy","Scripts","python.exe");
         if (File.Exists(privatePython)) return privatePython;
+        // No fallback to system Python installs: EasyOCR must use the embedded
+        // runtime (runtimes/easyocr) shipped via Runtime Manager, or an explicit
+        // EASYOCR_PYTHON override chosen by the user.
         var configured = Environment.GetEnvironmentVariable("EASYOCR_PYTHON");
         if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured)) return configured;
-
-        var roots = new List<string>();
-        try
-        {
-            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var pyRoot = Path.Combine(local, "Programs", "Python");
-            if (Directory.Exists(pyRoot)) roots.AddRange(Directory.GetDirectories(pyRoot, "Python*"));
-        }
-        catch { }
-        try
-        {
-            if (Directory.Exists(@"C:\\")) roots.AddRange(Directory.GetDirectories(@"C:\\", "Python*"));
-        }
-        catch { }
-
-        string? best = null;
-        Version? bestVersion = null;
-        foreach (var dir in roots)
-        {
-            var exe = Path.Combine(dir, "python.exe");
-            if (!File.Exists(exe)) continue;
-            Version version;
-            try { version = new Version(Path.GetFileName(dir).Replace("Python", "")); }
-            catch { version = new Version(0, 0); }
-            if (bestVersion is null || version > bestVersion) { best = exe; bestVersion = version; }
-        }
-        return best;
+        return null;
     }
 
     static string DistInfoVersion(string sitePackages, string package)
@@ -440,6 +438,7 @@ public static class ModelRegistry
         var entries = new List<ModelEntry>();
 
         entries.Add(new ModelEntry { Id="auto", Name="Auto Hybrid OCR", Languages="PDF text + installed OCR", State=ModelState.Ready, EngineIndex=0 });
+#if RESEARCH_EDITION
         var ocriaBytes = Directory.Exists(OcriaDirectory) ? Directory.GetFiles(OcriaDirectory)
             .Where(f => Path.GetExtension(f) is ".onnx" or ".bin").Sum(FileSize) : 0;
         var ocriaManifest = File.Exists(Path.Combine(OcriaDirectory, "manifest.json"));
@@ -453,8 +452,10 @@ public static class ModelRegistry
             SizeBytes = ocriaBytes,
             PrimaryDir = OcriaDirectory,
             Detail = $"Dir: {OcriaDirectory}\nManifest: {(ocriaManifest ? "present" : "MISSING")}\n" +
+                     $"License: Modified OpenRAIL-M (Research Purposes only; excluded from Public Edition — see LICENSE_AUDIT.md).\n" +
                      $"Runtime: local ONNX Runtime (bundled); readiness is proven by the worker session load, not by files alone."
         });
+#endif
 
         var paddleFiles = new[] { "det.onnx", "det.yml", "rec.onnx", "rec.yml", "rec_dict.txt" }
             .Count(f => File.Exists(Path.Combine(PaddleDirectory, f)));
@@ -537,7 +538,7 @@ public static class ModelRegistry
             PrimaryDir=standard.TessDir ?? Path.Combine(TesseractToolsDirectory,"standard") });
 
         var probe = EasyOcrProbe();
-        foreach (var (id,name,index) in new[] { ("easyocr","EasyOCR Arabic",9), ("easy-mixed","EasyOCR Arabic + English",11), ("easy-en","EasyOCR English",12) })
+        foreach (var (id,name,index) in new[] { ("easyocr","EasyOCR Arabic (Experimental, ~600 MB runtime)",9), ("easy-mixed","EasyOCR Arabic + English (Experimental, ~600 MB runtime)",11), ("easy-en","EasyOCR English (Experimental, ~600 MB runtime)",12) })
         {
             var english = index == 12;
             var present = english ? probe.EnglishPresent : probe.ArabicPresent;
@@ -558,6 +559,47 @@ public static class ModelRegistry
             "nuqta-ocr-0.8b-Q4_K_M.gguf", 559_595_520, "nuqta-ocr-0.8b-mmproj-f16.gguf", 204_986_688));
         entries.Add(NuqtaEntry("nuqta-4b", "Nuqta Arabic OCR 4B Q4_K_M (Advanced)", 18, Nuqta4bDirectory,
             "nuqta-ocr-4b-Q4_K_M.gguf", 2_899_676_000, "nuqta-ocr-4b-mmproj-f16.gguf", 672_423_072));
+        var pvl = PaddleVlEngine.GetStatus();
+        var pvlBytes = FileSize(PaddleVlEngine.GgufModelPath)
+            + FileSize(PaddleVlEngine.VisionProjectorPath)
+            + FileSize(Path.Combine(PaddleVlEngine.LayoutDirectory, "inference.pdiparams"));
+        entries.Add(new ModelEntry
+        {
+            Id = "paddleocr-vl-1.8",
+            Name = "PaddleOCR-VL-1.8 + PP-DocLayoutV4",
+            Languages = "Arabic, English, Mixed (6 modes)",
+            EngineIndex = 19,
+            PrimaryDir = PaddleVlEngine.GgufDirectory,
+            SizeBytes = pvlBytes,
+            State = pvl.IsFullyInstalled ? ModelState.VerificationRequired
+                : pvl.GgufModelPresent && pvl.VisionProjectorPresent && pvl.LayoutModelPresent ? ModelState.RuntimeMissing
+                : pvlBytes > 0 ? ModelState.PartiallyInstalled
+                : ModelState.NotInstalled,
+            Detail = $"GGUF: {(pvl.GgufModelPresent ? "ok" : "missing")} · mmproj: {(pvl.VisionProjectorPresent ? "ok" : "missing")} · " +
+                     $"PP-DocLayoutV4: {(pvl.LayoutModelPresent ? "ok" : "missing")} · " +
+                     $"llama-server ({pvl.ResolvedBackend}): {(pvl.LlamaServerPresent ? "ok" : "missing")}"
+        });
+        foreach (var light in LightOcrEngine.Specs)
+        {
+            var lightProbe = LightOcrEngine.Probe(light.Id);
+            entries.Add(new ModelEntry
+            {
+                Id = light.Id,
+                Name = light.Name,
+                Languages = light.Id == LightOcrEngine.Waraqa.Id ? "Arabic (printed modern and classical books)" : "Arabic (printed; general pages)",
+                EngineIndex = light.EngineIndex,
+                PrimaryDir = LightOcrEngine.ModelDirectory(light),
+                SizeBytes = lightProbe.PresentBytes,
+                State = lightProbe.PresentBytes == 0 ? ModelState.NotInstalled
+                    : !lightProbe.ModelsPresent || !lightProbe.SizesMatch ? ModelState.RepairRequired
+                    : !lightProbe.RuntimePresent ? ModelState.RuntimeMissing
+                    : lightProbe.ReceiptValid ? ModelState.Ready
+                    : ModelState.VerificationRequired,
+                Detail = $"Provider: {light.Provider}\nLicense: {light.License} (code and model weights)\nModel files: {lightProbe.PresentBytes:N0} / {lightProbe.TotalBytes:N0} bytes\n" +
+                         $"Runtime: embedded CPU Python + ONNX Runtime (no system Python install); lazy-loaded only when selected and unloaded after use.\n" +
+                         $"{light.Description}\n{lightProbe.Summary}"
+            });
+        }
         return entries;
     }
 

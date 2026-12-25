@@ -40,6 +40,7 @@ public partial class App : System.Windows.Application
         // 0xe0434352 process termination.
         try
         {
+            global::Moss.Native.DataMigration.MigrateDataDirectoryIfNeeded();
             var window = new MainWindow();
             MainWindow = window;
             window.Show();
@@ -50,8 +51,8 @@ public partial class App : System.Windows.Application
             try
             {
                 MessageBox.Show(
-                    $"MDocr v1.0 could not start.\n\n{ex.GetType().Name}: {ex.Message}\n\nFull details were written to:\n{LogFilePath()}",
-                    "MDocr v1.0", MessageBoxButton.OK, MessageBoxImage.Error);
+                    $"MOSS OCR Studio could not start.\n\n{ex.GetType().Name}: {ex.Message}\n\nFull details were written to:\n{LogFilePath()}",
+                    "MOSS OCR Studio", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             catch { /* never throw from the error handler itself */ }
             Shutdown(1);
@@ -80,7 +81,7 @@ public partial class App : System.Windows.Application
                 "An unexpected error occurred and was logged. The application will try to continue.\n\n" +
                 $"{e.Exception.GetType().Name}: {e.Exception.Message}\n\n" +
                 $"Details: {LogFilePath()}",
-                "MDocr v1.0", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "MOSS OCR Studio", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch { /* never throw from the error handler itself */ }
         e.Handled = true;

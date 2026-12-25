@@ -1,47 +1,51 @@
 <Window x:Class="Moss.Native.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="MDocr v1.0" Icon="/Assets/MDocr.ico" Width="1440" Height="920" MinWidth="960" MinHeight="600"
+        Title="MOSS OCR Studio" Icon="/Assets/MDocr.ico" Width="1440" Height="920" MinWidth="960" MinHeight="600"
         WindowStartupLocation="CenterScreen" WindowState="Maximized" ResizeMode="CanResize"
         Background="{DynamicResource WindowBackground}" Foreground="{DynamicResource ForegroundBrush}"
         FontFamily="Segoe UI" FontSize="12" AllowDrop="True" Drop="Window_Drop" Closing="Window_Closing" PreviewKeyDown="Window_PreviewKeyDown" PreviewMouseWheel="Window_PreviewMouseWheel">
     <DockPanel LastChildFill="True">
         <Menu DockPanel.Dock="Top">
-            <MenuItem Header="_File"><MenuItem Header="_Open File…" Click="Open_Click"/><MenuItem Header="Save Results as _TXT…" Click="SaveTxt_Click"/><MenuItem Header="Save Results as _Markdown…" Click="SaveMarkdown_Click"/><MenuItem Header="Export Edited as _DOCX…" Click="SaveDocxEdited_Click"/><MenuItem Header="Export Original OCR as DOCX…" Click="SaveDocxOriginal_Click"/><Separator/><MenuItem Header="E_xit" Click="Exit_Click"/></MenuItem>
+            <MenuItem Header="_File"><MenuItem Header="_Open File…" Click="Open_Click"/><MenuItem Header="Save Results as _TXT…" Click="SaveTxt_Click"/><MenuItem Header="Save Results as _Markdown…" Click="SaveMarkdown_Click"/><MenuItem Header="Export Edited as _DOCX…" Click="SaveDocxEdited_Click"/><MenuItem Header="Export Original OCR as DOCX…" Click="SaveDocxOriginal_Click"/><MenuItem Header="Export Searchable PDF (ocrgraft, Experimental)…" Click="SaveSearchablePdf_Click"/><Separator/><MenuItem Header="E_xit" Click="Exit_Click"/></MenuItem>
             <MenuItem Header="_Edit"><MenuItem Header="_Paste Image" Click="PasteImage_Click"/><MenuItem Header="Copy _Selected Text" Click="CopySelected_Click"/><MenuItem Header="Copy _All Text" Click="CopyAll_Click"/><Separator/><MenuItem Header="_Undo" Click="Undo_Click"/><MenuItem Header="_Redo" Click="Redo_Click"/></MenuItem>
             <MenuItem Header="_View"><MenuItem Header="Fit _Width" Tag="width" Click="Fit_Click"/><MenuItem Header="Fit _Page" Tag="page" Click="Fit_Click"/><MenuItem Header="_Rotate 90°" Click="Rotate_Click"/></MenuItem>
-            <MenuItem Header="_OCR"><MenuItem Header="_Extract Text" Click="Extract_Click"/><MenuItem Header="OCR _Selected Region" Click="SelectRegion_Click"/><MenuItem Header="_PDF Native Text" Click="ExtractPdfText_Click"/><MenuItem Header="_Smart Snip" Click="Snip_Click"/></MenuItem>
+            <MenuItem Header="_OCR"><MenuItem Header="_Extract Text" Click="Extract_Click"/><MenuItem Header="OCR _Selected Region" Click="SelectRegion_Click"/><MenuItem Header="_PDF Native Text" Click="ExtractPdfText_Click"/><MenuItem Header="_Smart Snip" Click="Snip_Click"/><Separator/><MenuItem Header="PaddleOCR-VL Workbench (Experimental)"><MenuItem Header="Auto backend" Tag="Auto" Click="PaddleWorkbench_Click"/><MenuItem Header="Native CPU" Tag="NativeCpu" Click="PaddleWorkbench_Click"/><MenuItem Header="llama.cpp CPU" Tag="LlamaCppCpu" Click="PaddleWorkbench_Click"/><Separator/><MenuItem Header="Stop workbench" Click="StopPaddleWorkbench_Click"/></MenuItem></MenuItem>
             <MenuItem Header="_Theme"><MenuItem Header="Dark" Click="DarkTheme_Click"/><MenuItem Header="Light" Click="LightTheme_Click"/></MenuItem>
-            <MenuItem Header="_Help"><MenuItem Header="_About MDocr…" Click="About_Click"/></MenuItem>
+            <MenuItem Header="_Settings" Click="Settings_Click"/>
+            <MenuItem Header="_Help"><MenuItem Header="_Diagnostics…" Click="Diagnostics_Click"/><MenuItem Header="_About MOSS OCR Studio…" Click="About_Click"/></MenuItem>
         </Menu>
-        <Grid DockPanel.Dock="Top" Background="{DynamicResource PanelBackground}" Margin="8,4,8,6">
-            <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition Height="38"/></Grid.RowDefinitions>
+        <Grid x:Name="MainToolbarGrid" DockPanel.Dock="Top" Background="{DynamicResource PanelBackground}" Margin="8,4,8,6">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition x:Name="MainOptionsRow" Height="38"/></Grid.RowDefinitions>
             <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,4">
-                <Button Height="34" Margin="3,0" Padding="8,4" FontSize="12" Click="Open_Click" ToolTip="Open PDF or supported image file">
-                    <StackPanel Orientation="Horizontal"><Viewbox Width="16" Height="16" Margin="0,0,6,0"><Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M3,1 H9 L11,3 H21 V19 H3 Z M5,7 H19 V17 H5 Z"/></Viewbox><TextBlock Text="Open File"/></StackPanel>
+                <Button x:Name="OpenFileButton" Height="34" Margin="3,0" Padding="8,4" FontSize="12" Click="Open_Click" ToolTip="Open a PDF or supported image file (unified document)" AutomationProperties.Name="Open File">
+                    <StackPanel Orientation="Horizontal"><Viewbox Width="16" Height="16" Margin="0,0,6,0"><Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M3,1 H9 L11,3 H21 V19 H3 Z M5,7 H19 V17 H5 Z"/></Viewbox><TextBlock x:Name="OpenFileLabel" Text="Open File"/></StackPanel>
                 </Button>
-                <Button Height="34" Margin="3,0" Padding="8,4" FontSize="12" Click="PasteImage_Click" ToolTip="Paste clipboard image (Ctrl+V)">
+                <Button x:Name="PasteImageMainButton" Height="34" Margin="3,0" Padding="8,4" FontSize="12" Click="PasteImage_Click" ToolTip="Paste clipboard image (Ctrl+V)" AutomationProperties.Name="Paste Image">
                     <StackPanel Orientation="Horizontal"><Viewbox Width="16" Height="16" Margin="0,0,6,0"><Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M8,2 H16 V4 H19 A2,2 0 0 1 21,6 V20 A2,2 0 0 1 19,22 H5 A2,2 0 0 1 3,20 V6 A2,2 0 0 1 5,4 H8 Z M10,4 V6 H14 V4 Z M6,18 L10,13 13,16 15,14 19,19 H6 Z"/></Viewbox><TextBlock Text="Paste Image"/></StackPanel>
                 </Button>
-                <Button Height="34" Margin="3,0" Padding="8,4" FontSize="12" Click="Snip_Click" ToolTip="Capture a desktop region">
+                <Button x:Name="SmartSnipButton" Height="34" Margin="3,0" Padding="8,4" FontSize="12" Click="Snip_Click" ToolTip="Capture a desktop region" AutomationProperties.Name="Smart Snip">
                     <StackPanel Orientation="Horizontal"><Viewbox Width="16" Height="16" Margin="0,0,6,0"><Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="2" Data="M12,2 V8 M12,16 V22 M2,12 H8 M16,12 H22 M9,9 H15 V15 H9 Z"/></Viewbox><TextBlock Text="Smart Snip"/></StackPanel>
                 </Button>
-                <Button Height="34" Margin="3,0" Padding="8,4" FontSize="12" Click="SelectRegion_Click" ToolTip="Select a rectangular document region">
+                <Button x:Name="SelectRegionButton" Height="34" Margin="3,0" Padding="8,4" FontSize="12" Click="SelectRegion_Click" ToolTip="Select a rectangular document region" AutomationProperties.Name="Select Region">
                     <StackPanel Orientation="Horizontal"><Viewbox Width="16" Height="16" Margin="0,0,6,0"><Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="2" StrokeDashArray="2,1" Data="M4,4 H20 V20 H4 Z"/></Viewbox><TextBlock Text="Select Region"/></StackPanel>
                 </Button>
-                <Button Height="34" Margin="3,0" Padding="8,4" FontSize="12" Style="{StaticResource PrimaryButton}" Click="Extract_Click" ToolTip="Run OCR for the selected extraction scope">
+                <Button x:Name="ExtractTextButton" Height="34" Margin="3,0" Padding="8,4" FontSize="12" Style="{StaticResource PrimaryButton}" Click="Extract_Click" ToolTip="Run OCR for the selected extraction scope" AutomationProperties.Name="Extract Text">
                     <StackPanel Orientation="Horizontal"><Viewbox Width="16" Height="16" Margin="0,0,6,0"><Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M4,3 H9 L15,17 H10 L9,14 H5 L4,17 H0 Z M6,11 H8 L7,8 Z M17,3 H22 V17 H17 Z"/></Viewbox><TextBlock Text="Extract Text" FontWeight="SemiBold"/></StackPanel>
                 </Button>
-                <Button Height="34" Margin="3,0" Padding="8,4" FontSize="12" Click="ModelManager_Click" ToolTip="Model integrity, installation, and storage">
+                <Button x:Name="ModelManagerButton" Height="34" Margin="3,0" Padding="8,4" FontSize="12" Click="ModelManager_Click" ToolTip="Model integrity, installation, and storage" AutomationProperties.Name="Open Model Manager">
                     <StackPanel Orientation="Horizontal"><Grid Width="16" Height="16" Margin="0,0,6,0"><Ellipse Stroke="{DynamicResource SuccessBrush}" StrokeThickness="2"/><Path Data="M4,9 L7,12 L14,5" Stroke="{DynamicResource SuccessBrush}" StrokeThickness="2"/></Grid><TextBlock Text="Model:" Margin="0,0,4,0"/><TextBlock x:Name="ToolbarModelStatus" Text="OCRia 1.5 · Checking"/></StackPanel>
                 </Button>
+                <Button x:Name="PaddleWorkspaceButton" Height="34" Margin="3,0" Padding="8,4" FontSize="12" Click="OpenPaddleVlWorkbench_Click" ToolTip="Open PaddleOCR-VL-1.8 workspace (6 modes + PP-DocLayoutV4)" AutomationProperties.Name="Open PaddleOCR-VL Workspace">
+                    <TextBlock Text="PaddleOCR-VL"/>
+                </Button>
             </StackPanel>
-            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" CanContentScroll="False">
+            <ScrollViewer x:Name="MainToolbarOptions" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" CanContentScroll="False">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="Extract" VerticalAlignment="Center" Margin="4,0,0,0"/>
                     <ComboBox x:Name="ExtractionMode" FontSize="11" MinWidth="168" Height="28" SelectedIndex="0" SelectionChanged="ExtractionMode_Changed" ToolTip="Extraction scope"><ComboBoxItem Content="Current image"/><ComboBoxItem Content="Current PDF page"/><ComboBoxItem Content="Selected region"/><ComboBoxItem Content="Selected page range"/><ComboBoxItem Content="Entire document"/></ComboBox>
                     <TextBlock Text="Engine" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                    <ComboBox x:Name="OcrEngineChoice" FontSize="11" MinWidth="170" Height="28" SelectedIndex="0" ToolTip="OCR engine; the engine used for each result is reported in the status bar"><ComboBoxItem Content="Auto (hybrid)"/><ComboBoxItem Content="OCRia-nano 1.5"/><ComboBoxItem Content="PaddleOCR PP-OCRv5 Arabic"/><ComboBoxItem Content="Windows OCR Arabic"/><ComboBoxItem Content="Windows OCR English"/><ComboBoxItem Content="Native PDF text"/><ComboBoxItem Content="Compare engines"/><ComboBoxItem Content="Tesseract Arabic Fast"/><ComboBoxItem Content="Tesseract Arabic Best"/><ComboBoxItem Content="EasyOCR Arabic"/><ComboBoxItem Content="Tesseract Standard"/><ComboBoxItem Content="EasyOCR Arabic + English"/><ComboBoxItem Content="EasyOCR English"/><ComboBoxItem Content="PaddleOCR PP-OCRv5 English"/><ComboBoxItem Content="Squiddle PP-OCRv6 Tiny"/><ComboBoxItem Content="Squiddle PP-OCRv6 Small"/><ComboBoxItem Content="Squiddle PP-OCRv6 Medium"/><ComboBoxItem Content="Nuqta Arabic OCR 0.8B Q4_K_M"/><ComboBoxItem Content="Nuqta Arabic OCR 4B Q4_K_M (Advanced)"/></ComboBox>
+                    <ComboBox x:Name="OcrEngineChoice" FontSize="11" MinWidth="170" Height="28" SelectedIndex="0" ToolTip="OCR engine; the engine used for each result is reported in the status bar"><ComboBoxItem Content="Auto (hybrid)"/><ComboBoxItem Content="OCRia-nano 1.5"/><ComboBoxItem Content="PaddleOCR PP-OCRv5 Arabic"/><ComboBoxItem Content="Windows OCR Arabic"/><ComboBoxItem Content="Windows OCR English"/><ComboBoxItem Content="Native PDF text"/><ComboBoxItem Content="Compare engines"/><ComboBoxItem Content="Tesseract Arabic Fast"/><ComboBoxItem Content="Tesseract Arabic Best"/><ComboBoxItem Content="EasyOCR Arabic"/><ComboBoxItem Content="Tesseract Standard"/><ComboBoxItem Content="EasyOCR Arabic + English"/><ComboBoxItem Content="EasyOCR English"/><ComboBoxItem Content="PaddleOCR PP-OCRv5 English"/><ComboBoxItem Content="Squiddle PP-OCRv6 Tiny"/><ComboBoxItem Content="Squiddle PP-OCRv6 Small"/><ComboBoxItem Content="Squiddle PP-OCRv6 Medium"/><ComboBoxItem Content="Nuqta Arabic OCR 0.8B Q4_K_M"/><ComboBoxItem Content="Nuqta Arabic OCR 4B Q4_K_M (Advanced)"/><ComboBoxItem Content="Arabic Books (light)"/><ComboBoxItem Content="Fast general (light)"/></ComboBox>
                     <TextBox x:Name="PageRangeBox" Width="90" Height="28" Margin="3" Padding="8,2" FontSize="12" VerticalContentAlignment="Center" Text="1-3" ToolTip="Page range, such as 1-3,5" Visibility="Collapsed"/>
                     <TextBlock Text="OCR DPI" VerticalAlignment="Center" Margin="8,0,0,0"/>
                     <ComboBox x:Name="OcrDpi" FontSize="11" MinWidth="120" Height="28" SelectedIndex="1" ToolTip="PDF OCR raster resolution · 200 DPI is faster; increase it for small print"><ComboBoxItem Content="150 · Fast"/><ComboBoxItem Content="200 · Standard"/><ComboBoxItem Content="250"/><ComboBoxItem Content="300 · Balanced"/><ComboBoxItem Content="400 · High Quality"/></ComboBox>
@@ -56,12 +60,22 @@
                 </StackPanel>
             </ScrollViewer>
         </Grid>
-        <StatusBar DockPanel.Dock="Bottom" MinHeight="34" FontSize="10" Background="{DynamicResource PanelBackground}" Foreground="{DynamicResource MutedBrush}" Padding="8,4">
-            <StatusBarItem x:Name="StatusText" Content="Ready"/><Separator/>
-            <StatusBarItem><StackPanel Orientation="Horizontal"><TextBlock x:Name="ModelStatusIcon" Text="●" Foreground="{DynamicResource SuccessBrush}" Margin="0,0,6,0"/><TextBlock x:Name="ModelStatus" Text="OCRia 1.5 checking…"/></StackPanel></StatusBarItem>
-            <Separator/><StatusBarItem x:Name="SelectedEngineStatus" Content="Model: —" ToolTip="Selected OCR model/engine (persisted in ui-settings.json: default_engine)"/><Separator/><StatusBarItem x:Name="ProcessingStatus" Content="Idle"/>
+        <StatusBar x:Name="MainStatusBar" DockPanel.Dock="Bottom" MinHeight="34" FontSize="10" Background="{DynamicResource PanelBackground}" Foreground="{DynamicResource MutedBrush}" Padding="8,4">
+            <StatusBarItem x:Name="StatusText" Content="Ready"/>
+            <Separator x:Name="MainStatusSeparator1"/>
+            <StatusBarItem x:Name="MainModelStatusItem"><StackPanel Orientation="Horizontal"><TextBlock x:Name="ModelStatusIcon" Text="●" Foreground="{DynamicResource SuccessBrush}" Margin="0,0,6,0"/><TextBlock x:Name="ModelStatus" Text="OCRia 1.5 checking…"/></StackPanel></StatusBarItem>
+            <Separator x:Name="MainStatusSeparator2"/><StatusBarItem x:Name="SelectedEngineStatus" Content="Model: —" ToolTip="Selected OCR model/engine (persisted in ui-settings.json: default_engine)"/><Separator x:Name="MainStatusSeparator3"/><StatusBarItem x:Name="ProcessingStatus" Content="Idle"/>
+            <Separator x:Name="PaddleStatusSeparator1" Visibility="Collapsed"/>
+            <StatusBarItem x:Name="PaddleWorkspaceStatusItem" Visibility="Collapsed"><TextBlock x:Name="PaddleWorkspaceStatusText" Text="Workspace: PaddleOCR-VL" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/></StatusBarItem>
+            <Separator x:Name="PaddleStatusSeparator2" Visibility="Collapsed"/>
+            <StatusBarItem x:Name="PaddleEngineStatusItem" Visibility="Collapsed"><TextBlock x:Name="PaddleEngineStatusText" Text="Engine: Starting…"/></StatusBarItem>
+            <Separator x:Name="PaddleStatusSeparator3" Visibility="Collapsed"/>
+            <StatusBarItem x:Name="PaddleDocumentStatusItem" Visibility="Collapsed"><TextBlock x:Name="PaddleDocumentStatusText" Text="Document: None"/></StatusBarItem>
+            <Separator x:Name="PaddleStatusSeparator4" Visibility="Collapsed"/>
+            <StatusBarItem x:Name="PaddleProgressStatusItem" Visibility="Collapsed"><TextBlock x:Name="PaddleProgressStatusText" Text="Progress: Idle"/></StatusBarItem>
         </StatusBar>
         <Grid>
+            <Grid x:Name="MainWorkspace">
             <Grid.ColumnDefinitions><ColumnDefinition x:Name="PagesColumn" Width="125" MinWidth="30"/><ColumnDefinition Width="6"/><ColumnDefinition Width="*" MinWidth="300"/><ColumnDefinition Width="6"/><ColumnDefinition x:Name="ResultsColumn" Width="390" MinWidth="30"/></Grid.ColumnDefinitions>
             <Border Grid.Column="0" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
                 <DockPanel><Button DockPanel.Dock="Top" Content="☰" Height="28" Width="28" MinWidth="0" Margin="0" Padding="0" FontSize="14" HorizontalAlignment="Left" Click="TogglePages_Click" ToolTip="Collapse or expand thumbnails"/><ListBox x:Name="Pages" Background="Transparent" Foreground="{DynamicResource ForegroundBrush}" BorderThickness="0" SelectionChanged="Pages_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Standard"><ListBox.ItemTemplate><DataTemplate><StackPanel Margin="3" HorizontalAlignment="Center"><Border Background="{DynamicResource InputBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="4" HorizontalAlignment="Stretch"><Image Source="{Binding Thumbnail}" MaxWidth="150" MaxHeight="160" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Text="{Binding Label}" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,2"/></StackPanel></DataTemplate></ListBox.ItemTemplate><ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}"><EventSetter Event="Loaded" Handler="PageThumb_Loaded"/><EventSetter Event="Unloaded" Handler="ThumbGone"/><EventSetter Event="PreviewMouseLeftButtonDown" Handler="ThumbClick"/></Style></ListBox.ItemContainerStyle></ListBox></DockPanel>
@@ -73,7 +87,8 @@
                 <Grid x:Name="ExpandedEditor" Visibility="Collapsed" Background="{DynamicResource PanelBackground}">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <WrapPanel Grid.Row="0" Margin="4">
-                        <Button Style="{StaticResource SecondaryButton}" Content="← Back to PDF" Click="BackToPdf_Click" ToolTip="Return to the document view; edits are kept"/>
+                        <Button x:Name="RichBackButton" Style="{StaticResource SecondaryButton}" Content="← Back to PDF" Click="BackToPdf_Click" ToolTip="Return to the document view; edits are kept"/>
+                        <Button x:Name="ApplyEditorResultButton" Style="{StaticResource SecondaryButton}" Content="Apply to result" Click="ApplyEditorResult_Click" Visibility="Collapsed" ToolTip="Use edited text as the current result"/>
                         <ComboBox x:Name="RichFontFamily" FontSize="11" Height="28" MinWidth="130" ToolTip="Font family" SelectionChanged="RichFont_Changed"><ComboBoxItem Content="Segoe UI"/><ComboBoxItem Content="Arial"/><ComboBoxItem Content="Times New Roman"/><ComboBoxItem Content="Traditional Arabic"/><ComboBoxItem Content="Simplified Arabic"/><ComboBoxItem Content="Calibri"/></ComboBox>
                         <ComboBox x:Name="RichFontSize" FontSize="11" Height="28" MinWidth="58" SelectedIndex="2" ToolTip="Font size" SelectionChanged="RichFont_Changed"><ComboBoxItem Content="10"/><ComboBoxItem Content="11"/><ComboBoxItem Content="12"/><ComboBoxItem Content="13"/><ComboBoxItem Content="14"/><ComboBoxItem Content="16"/><ComboBoxItem Content="18"/><ComboBoxItem Content="20"/><ComboBoxItem Content="24"/></ComboBox>
                         <Button Style="{StaticResource SecondaryButton}" Content="B" FontWeight="Bold" Click="RichBold_Click" ToolTip="Bold"/>
@@ -109,7 +124,7 @@
             <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Width="6" Background="{DynamicResource BorderBrush}" ShowsPreview="True"/>
             <Border x:Name="ResultsPane" Grid.Column="4" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0" Padding="6">
                 <Grid><Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <DockPanel Grid.Row="0" LastChildFill="False"><Button DockPanel.Dock="Left" Content="⇤" Width="28" Height="28" MinWidth="0" Margin="0" Padding="0" FontSize="14" Click="ToggleResults_Click" ToolTip="Collapse or expand results"/><Button DockPanel.Dock="Right" x:Name="MaximizeEditorButton" Content="⛶" Width="28" Height="28" MinWidth="0" Margin="0" Padding="0" FontSize="14" Click="MaximizeEditor_Click" ToolTip="Maximize editor"/><TextBlock x:Name="ResultsHeading" DockPanel.Dock="Left" Text="OCR RESULTS" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="6,0"/><TextBlock x:Name="ResultEngine" DockPanel.Dock="Left" Text="" FontSize="10" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="4,0,0,0" ToolTip="Engine used for the current result"/></DockPanel>
+                    <DockPanel Grid.Row="0" LastChildFill="False"><Button DockPanel.Dock="Left" Content="⇤" Width="28" Height="28" MinWidth="0" Margin="0" Padding="0" FontSize="14" Click="ToggleResults_Click" ToolTip="Collapse or expand results"/><Button DockPanel.Dock="Right" x:Name="MaximizeEditorButton" Content="⛶" Width="28" Height="28" MinWidth="0" Margin="0" Padding="0" FontSize="14" Click="MaximizeEditor_Click" ToolTip="Maximize editor"/><Button DockPanel.Dock="Right" x:Name="OpenResultInEditorButton" Content="✎" Width="28" Height="28" MinWidth="0" Margin="0,0,4,0" Padding="0" FontSize="16" Click="OpenResultInEditor_Click" ToolTip="Open in text editor"/><TextBlock x:Name="ResultsHeading" DockPanel.Dock="Left" Text="OCR RESULTS" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="6,0"/><TextBlock x:Name="ResultEngine" DockPanel.Dock="Left" Text="" FontSize="10" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="4,0,0,0" ToolTip="Engine used for the current result"/></DockPanel>
                     <Grid x:Name="ResultsBody" Grid.Row="1"><Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="34"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <TabControl x:Name="ResultMode" Grid.Row="0" Height="34" SelectionChanged="ResultMode_Changed">
                         <TabItem Header="Original"/><TabItem Header="Formatted"/><TabItem Header="Structured"/>
@@ -133,7 +148,7 @@
                             </Border>
                             <Border Background="{DynamicResource InputBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="4,2" Margin="0,2,6,2">
                                 <StackPanel Orientation="Horizontal">
-                                    <Button Style="{StaticResource SecondaryButton}" Content="Export ▾" Height="28" Click="ExportMenu_Click" ToolTip="Export Word, TXT or Markdown"><Button.ContextMenu><ContextMenu><MenuItem Header="Word (.rtf)" Click="SaveWord_Click"/><MenuItem Header="TXT (.txt)" Click="SaveTxt_Click"/><MenuItem Header="Markdown (.md)" Click="SaveMarkdown_Click"/></ContextMenu></Button.ContextMenu></Button>
+                                    <Button Style="{StaticResource SecondaryButton}" Content="Export ▾" Height="28" Click="ExportMenu_Click" ToolTip="Export Word, TXT or Markdown"><Button.ContextMenu><ContextMenu><MenuItem Header="Word (.rtf)" Click="SaveWord_Click"/><MenuItem Header="TXT (.txt)" Click="SaveTxt_Click"/><MenuItem Header="Markdown (.md)" Click="SaveMarkdown_Click"/><MenuItem Header="Searchable PDF (ocrgraft, Experimental)…" Click="SaveSearchablePdf_Click"/></ContextMenu></Button.ContextMenu></Button>
                                 </StackPanel>
                             </Border>
                             <Button Style="{StaticResource SecondaryButton}" Content="Jump to Page" Height="28" Click="JumpToPage_Click" ToolTip="Go to a page separator in the structured view"/>
@@ -146,6 +161,20 @@
                     <StackPanel Grid.Row="3" Margin="0,2,0,0"><ProgressBar x:Name="ExtractionProgress" Height="8" Minimum="0" Maximum="100" Visibility="Collapsed"/><WrapPanel Margin="0,2,0,0"><TextBlock x:Name="ProgressLabel" FontSize="10" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,8,2" VerticalAlignment="Center"/><Button FontSize="11" x:Name="CancelExtractionButton" Content="Cancel" Click="CancelExtraction_Click" Visibility="Collapsed"/><Button FontSize="11" x:Name="CancelDownloadButton" Content="Cancel Download" Click="CancelModel_Click" Visibility="Collapsed"/></WrapPanel></StackPanel>
                     </Grid>
                 </Grid>
+            </Border>
+            </Grid>
+            <Border x:Name="WorkspaceOverlay" Visibility="Collapsed" Background="{DynamicResource WindowBackground}">
+                <DockPanel>
+                    <Border x:Name="WorkspaceHeader" DockPanel.Dock="Top" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="8,6">
+                        <DockPanel>
+                            <Button x:Name="WorkspaceBackButton" DockPanel.Dock="Left" Style="{StaticResource SecondaryButton}" Height="32" Padding="12,0" Click="WorkspaceBack_Click" AutomationProperties.Name="Back" ToolTip="Return to the main workspace">
+                                <StackPanel Orientation="Horizontal"><TextBlock x:Name="WorkspaceBackArrow" Text="←" Margin="0,0,6,0" FontSize="14"/><TextBlock Text="Back" FontWeight="SemiBold"/></StackPanel>
+                            </Button>
+                            <TextBlock x:Name="WorkspaceTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                    </Border>
+                    <ContentControl x:Name="WorkspaceContent" Focusable="False"/>
+                </DockPanel>
             </Border>
         </Grid>
     </DockPanel>

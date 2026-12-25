@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>PaddleOCR-VL-1.8 · Web Workbench</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script defer src="/vendor/marked/marked.umd.js"></script>
+  <script defer src="/vendor/dompurify/purify.min.js"></script>
+  <script defer src="/vendor/katex/katex.min.js"></script>
+  <script defer src="/vendor/katex/auto-render.min.js"></script>
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="wordmark">PaddleOCR-VL-1.8</span>
+      <span class="badge" id="model-badge" title="PP-DocLayoutV4 + PaddleOCR-VL-1.8">Loading…</span>
+    </div>
+
+    <div class="toolbar-center">
+      <div class="task-group" role="group" aria-label="Recognition mode">
+        <button type="button" class="seg active" data-task="parse" title="PP-DocLayoutV4 layout analysis + figure cropping + PaddleOCR-VL-1.8">Doc Parse</button>
+        <button type="button" class="seg" data-task="ocr" title="Direct full-page text &amp; formula OCR">Plain OCR</button>
+        <button type="button" class="seg" data-task="spotting" title="Text-line localization &amp; recognition">Spotting</button>
+        <button type="button" class="seg" data-task="formula">Formula</button>
+        <button type="button" class="seg" data-task="table">Table</button>
+        <button type="button" class="seg" data-task="chart">Chart</button>
+      </div>
+    </div>
+
+    <div class="toolbar-right">
+      <button type="button" class="btn subtle" id="btn-sample-img">Sample: SAT Image</button>
+      <button type="button" class="btn subtle" id="btn-sample-pdf">Sample: SAT PDF</button>
+      <button type="button" class="btn" id="btn-upload">Upload</button>
+      <button type="button" class="btn primary" id="btn-run" disabled>Re-parse</button>
+      <select id="lang-select" class="lang-select" aria-label="Language / 语言">
+        <option value="en">English</option>
+        <option value="zh">中文</option>
+      </select>
+      <input type="file" id="file-input" accept=".pdf,application/pdf,image/*" hidden>
+    </div>
+  </header>
+
+  <main class="split-layout">
+    <!-- Left Pane: Original Image / PDF Page + Layout Boxes -->
+    <section class="pane left-pane" id="left-pane" aria-label="Source preview">
+      <div class="pane-bar">
+        <div class="pane-bar-group">
+          <span class="file-title" id="file-title">No file selected</span>
+          <span class="meta-pill" id="image-dims" hidden></span>
+        </div>
+        <div class="pane-bar-group" id="page-controls" hidden>
+          <button type="button" class="icon-btn" id="btn-prev-page" aria-label="Previous page">‹</button>
+          <span class="page-indicator"><input type="number" id="page-input" min="1" value="1" aria-label="Page number"> / <span id="page-total">1</span></span>
+          <button type="button" class="icon-btn" id="btn-next-page" aria-label="Next page">›</button>
+        </div>
+        <div class="pane-bar-group" id="zoom-controls" hidden>
+          <button type="button" class="icon-btn" id="btn-zoom-out" aria-label="Zoom out">−</button>
+          <output id="zoom-value">100%</output>
+          <button type="button" class="icon-btn" id="btn-zoom-in" aria-label="Zoom in">+</button>
+          <button type="button" class="mini-btn active" id="btn-fit" aria-pressed="true">Fit</button>
+          <label class="overlay-toggle" id="overlay-toggle-wrap" hidden>
+            <input type="checkbox" id="overlay-toggle" checked>
+            <span id="overlay-toggle-label">Layout boxes</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="source-viewport" id="source-viewport">
+        <div class="dropzone" id="dropzone">
+          <div class="dropzone-card">
+            <h2 id="drop-title">Drop an exam image or PDF, or paste a screenshot</h2>
+            <p id="drop-desc">Supports PNG / JPG / WebP / PDF with layout analysis &amp; figure cropping · Paste with <kbd>⌘V</kbd> / <kbd>Ctrl+V</kbd></p>
+            <div class="dropzone-actions">
+              <button type="button" class="btn primary" id="btn-drop-choose">Choose file</button>
+              <button type="button" class="btn" id="btn-drop-sample">Try SAT Image</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sheet-wrap" id="sheet-wrap" hidden>
+          <div class="source-sheet" id="source-sheet">
+            <img id="source-image" alt="Uploaded document preview">
+            <svg id="source-overlay" class="source-overlay" aria-hidden="true"></svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Pane: Rendered Markdown + Cropped Figures / Raw / Layout Blocks -->
+    <section class="pane right-pane" id="right-pane" aria-label="Parsed result">
+      <div class="pane-bar">
+        <div class="pane-bar-group">
+          <div class="view-tabs" role="tablist">
+            <button type="button" class="tab active" role="tab" aria-selected="true" data-view="rendered">Preview</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" data-view="raw">Markdown</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" data-view="regions" id="tab-regions" hidden>Blocks</button>
+          </div>
+        </div>
+        <div class="pane-bar-group">
+          <span class="stats-pill" id="stats-pill" hidden></span>
+          <button type="button" class="mini-btn" id="btn-run-all" hidden>Parse all pages</button>
+          <button type="button" class="mini-btn" id="btn-copy" disabled>Copy</button>
+          <button type="button" class="mini-btn" id="btn-download" disabled>Download .md</button>
+          <button type="button" class="mini-btn" id="btn-download-zip" hidden>Export .zip</button>
+        </div>
+      </div>
+
+      <div class="result-viewport" id="result-viewport">
+        <div class="empty-result" id="empty-result">
+          <p id="empty-result-text">Upload a file or click <strong>Sample: SAT Image</strong> above to view cropped figures, LaTeX formulas, and Markdown output.</p>
+        </div>
+
+        <div class="status-banner" id="status-banner" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="status-text">Parsing with PaddleOCR-VL-1.8…</span>
+        </div>
+
+        <div class="error-banner" id="error-banner" role="alert" hidden></div>
+
+        <article class="rendered-output rich" id="rendered-output" hidden></article>
+        <pre class="raw-output" id="raw-output" hidden><code id="raw-code"></code></pre>
+        <div class="regions-output" id="regions-output" hidden></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

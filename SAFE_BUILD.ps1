@@ -208,11 +208,24 @@ try {
         'native-wpf\Moss.Native\ModelManagerWindow.cs', 'native-wpf\Moss.Native\RuntimeManagerWindow.cs',
         'native-wpf\Moss.Native\ModelSetup.cs', 'native-wpf\Moss.Native\ModelRegistry.cs',
         'native-wpf\Moss.Native\NuqtaWorker.cs',
+        'native-wpf\Moss.Native\HardwareBackend.cs',
+        'native-wpf\Moss.Native\PaddleVlEngine.cs',
+        'native-wpf\Moss.Native\PaddleVlWorkbenchHost.cs',
+        'integration\paddle-vl\upstream\app.py',
+        'integration\paddle-vl\upstream\run.py',
+        'integration\paddle-vl\upstream\LICENSE',
+        'integration\paddle-vl\UPSTREAM_SHA256.json',
         'work\easyocr_worker.py', 'native-wpf\Moss.Native\Moss.Native.csproj',
         'native-wpf\Moss.Native\AssemblyInfo.cs', 'native-wpf\Moss.Native\Assets\MDocr.ico',
         'native-wpf\Moss.Native\Themes\Dark.xaml', 'native-wpf\Moss.Native\Themes\Light.xaml',
         'src-tauri\src\main.rs', 'src-tauri\src\paddle.rs'
     )
+    $paddleSource = Join-Path $Root 'integration\paddle-vl\upstream'
+    if (Test-Path $paddleSource) {
+        $sourceFiles += @(Get-ChildItem -LiteralPath $paddleSource -Recurse -File |
+            ForEach-Object { $_.FullName.Substring($Root.Length + 1) })
+        $sourceFiles = @($sourceFiles | Select-Object -Unique)
+    }
     $sources = foreach ($rel in $sourceFiles) {
         $full = Join-Path $Root $rel
         if (Test-Path $full) { [ordered]@{ path = $rel; sha256 = (Get-FileHash $full -Algorithm SHA256).Hash } }

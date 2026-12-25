@@ -1,6 +1,6 @@
 ; MDocr v1.0 final. Compile only after the Safe Mode release build and verification.
 ; Stage = SAFE_BUILD output (single-file publish: Moss.Native.exe + native sidecars).
-#define AppName "MDocr"
+#define AppName "MOSS OCR Studio"
 #define AppVersion "1.0.0"
 #define Stage "..\distribution\win-x64-next"
 #define Exe "Moss.Native.exe"
@@ -13,11 +13,11 @@
 AppId={{8E4A2C1D-7F3B-4B9E-9A12-5C6D8E9F0A1B}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=MDocr
-DefaultDirName={autopf}\MDocr
-DefaultGroupName=MDocr
+AppPublisher=MOSS OCR Studio
+DefaultDirName={autopf}\MOSS OCR Studio
+DefaultGroupName=MOSS OCR Studio
 OutputDir=..\dist\rc1
-OutputBaseFilename=MDocr-v1.0-Setup
+OutputBaseFilename=MOSS-OCR-Studio-1.0.0-Setup
 SetupIconFile=..\native-wpf\Moss.Native\Assets\MDocr.ico
 LicenseFile=..\LICENSES.md
 Compression=lzma2/ultra64
@@ -42,8 +42,8 @@ Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs crea
 Source: "..\LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\MDocr"; Filename: "{app}\{#Exe}"
-Name: "{autodesktop}\MDocr"; Filename: "{app}\{#Exe}"; Tasks: desktopicon
+Name: "{group}\MOSS OCR Studio"; Filename: "{app}\{#Exe}"
+Name: "{autodesktop}\MOSS OCR Studio"; Filename: "{app}\{#Exe}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#Exe}"; Description: "Launch MDocr"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#Exe}"; Description: "Launch MOSS OCR Studio"; Flags: nowait postinstall skipifsilent

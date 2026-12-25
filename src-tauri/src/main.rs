@@ -701,7 +701,7 @@ enum Request { Status, PrepareModel, InstallModel, CancelModel, DownloadStatus, 
 fn process(req: Request) -> Result<serde_json::Value,String> { match req {
  Request::Status=>Ok(serde_json::json!({"model":verify_model_files()?})),
  Request::PrepareModel=>{let dir=liteparse::ocr::ocria::default_model_dir().ok_or("Model directory unavailable")?;let runtime=dir.join("runtime").join(liteparse::ocr::ocria::RUNTIME_LIB);let _=OCR_ENGINE.get_or_init(||OcriaEngine::load(&dir,Some(&runtime),OcriaOptions::default()).map_err(|e|e.to_string())).as_ref().map_err(Clone::clone)?;Ok(serde_json::json!({"ready":true}))},
- Request::InstallModel=>{let data=std::env::var_os("MOSS_DATA_DIR").map(PathBuf::from).ok_or("MOSS_DATA_DIR is not set")?;start_model_download(data)?;Ok(serde_json::json!({"started":true}))},
+ Request::InstallModel=>Err("OCRia-nano is not available in this build".into()),
  Request::CancelModel=>{model_job().cancel.store(true,Ordering::Relaxed);Ok(serde_json::json!({"cancel_requested":true}))},
  Request::DownloadStatus=>{let j=model_job();Ok(serde_json::json!({"running":j.running.load(Ordering::Acquire),"bytes":j.bytes.load(Ordering::Relaxed),"total":j.total.load(Ordering::Relaxed),"stage":j.stage.lock().unwrap().clone(),"error":j.error.lock().unwrap().clone()}))},
  Request::PageSize{path,page}=>{let lib=Library::try_init().map_err(|e|e.to_string())?;let doc=lib.load_document(&path,None).map_err(|e|e.to_string())?;let pg=doc.page(page).map_err(|e|e.to_string())?;Ok(serde_json::json!({"width_points":pg.width(),"height_points":pg.height()}))},

@@ -46,6 +46,8 @@ public sealed class PageThumb : INotifyPropertyChanged
 public partial class MainWindow : Window
 {
     string? _pdf;
+    string? _imagePath;
+    string _documentLabel = "";
     BitmapSource? _currentImage;
     BitmapSource? _selectedRegion;
     int _page, _pages, _rotation;
@@ -59,11 +61,13 @@ public partial class MainWindow : Window
     CancellationTokenSource? _extractCts;
     bool _fitWidth = true, _fitPage, _suppressOutputChange;
     string _originalText = "";
+    string _rawOcrText = "";
     string _lastEngine = "";
     public sealed class PageExtraction
     {
         public int Number { get; init; }
         public string Original { get; set; } = "";
+        public string RawOriginal { get; set; } = "";
         public string Formatted { get; set; } = "";
         public string Engine { get; set; } = "";
         public string Status { get; set; } = "complete";
@@ -79,6 +83,10 @@ public partial class MainWindow : Window
     readonly HashSet<int> _richAppendedPages = [];
     readonly List<int> _failedPages = [];
     bool _extractRunning, _userEditedDuringExtraction, _expandedEditor, _hasEdits;
+    bool _editorReturnToWorkspace, _editorOpenedFromResult;
+    Action<string>? _editorApplyToResult;
+    int _editorAppliedMode = -1;
+    string? _editorAppliedText;
     string _editedText = "";
     int _nextAppendPage = -1, _completedPages, _totalPagesForProgress;
     Stopwatch? _extractTimer;
@@ -90,7 +98,10 @@ public partial class MainWindow : Window
     bool _padEnReady, _sqTinyReady, _sqSmallReady, _sqMediumReady;
     Process? _easyOcr;
     NuqtaWorker? _nuqtaWorker;
+    readonly PaddleVlWorkbenchHost _paddleVlWorkbench = new();
+    CancellationTokenSource? _paddleVlStartCts;
     bool _nuqta08Ready, _nuqta4bReady;
+    bool _waraqaReady, _rapidOcrReady;
     readonly SemaphoreSlim _easyGate = new(1);
     readonly object _easyStderrLock = new();
     readonly Queue<string> _easyStderr = new();
@@ -105,6 +116,25 @@ public partial class MainWindow : Window
     int _lastEngineIndex;
     bool _editorFontLoaded;
     double _pagesWidth = 125, _resultsWidth = 390;
+    bool _uiRtl;
+    bool _improveArabicText = true, _showOriginalOcr, _enhanceScan;
+    MemoryMode _memoryMode = MemoryMode.Balanced;
+    bool _tryAnywayWhenSmall = true;
+    string? _tempCacheFolder;
+    bool _cleanPaddleResult = true;
+    internal MemoryMode MemoryMode => _memoryMode;
+    internal bool TryAnywayWhenSmall => _tryAnywayWhenSmall;
+    internal bool CleanPaddleResult => _cleanPaddleResult;
+    internal bool ImproveArabicText => _improveArabicText && !_showOriginalOcr;
+
+    internal void SetCleanPaddleResult(bool value)
+    {
+        _cleanPaddleResult = value;
+        SaveUiSetting("clean_paddle_result", value);
+        if (_workspaceView is PaddleVlWorkspaceView paddle) paddle.ApplyCleanResultSetting(value);
+    }
+    UIElement? _workspaceView;
+    Action? _workspaceClosed;
 
     void TogglePages_Click(object sender, RoutedEventArgs e)
     {
@@ -165,6 +195,7 @@ public partial class MainWindow : Window
             ResetSurface(false); _pdf = null;
             try { _worker?.Kill(true); } catch { }
             StopEasyOcr();
+            LightOcrEngine.StopAll();
             try { _nuqtaWorker?.StopAsync().GetAwaiter().GetResult(); } catch { }
             if (_snipTrayIcon is not null) { _snipTrayIcon.Visible = false; _snipTrayIcon.Dispose(); _snipTrayIcon = null; }
         };
@@ -176,20 +207,36 @@ public partial class MainWindow : Window
     void About_Click(object sender, RoutedEventArgs e)
     {
         var version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
-        MessageBox.Show(this, $"MDocr v1.0\nVersion {version?.ToString(3) ?? "1.0.0"}\nDocument OCR for Arabic and English.",
-            "About MDocr", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageBox.Show(this, $"MOSS OCR Studio\nVersion {version?.ToString(3) ?? "1.0.0"}\nOffline-capable OCR for Arabic and English documents.\nExisting MDocr v1.0 settings, models and data folders are preserved.",
+            "About MOSS OCR Studio", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    void Diagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        ShowWorkspace("Diagnostics", new DiagnosticsView(RunDiagnosticsEngineTest));
+    }
+
+    async Task<string> RunDiagnosticsEngineTest(int engineIndex, CancellationToken token)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "resources", "corpus", "verify-arabic.png");
+        if (!File.Exists(path)) path = Path.Combine(ResolveDataDirectory(), "corpus", "verify-arabic.png");
+        if (!File.Exists(path)) throw new FileNotFoundException("sample image missing", path);
+        var bitmap = await Task.Run(() => LoadWpfBitmap(path), token);
+        var (text, _) = await ExtractImage(bitmap, null, (EngineKind)engineIndex, new Stopwatch(), token);
+        if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("empty output");
+        return text;
     }
 
     void InitializeSnipTray()
     {
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Show MDocr v1.0", null, (_, _) => Dispatcher.BeginInvoke(new Action(ShowMainWindow)));
+        menu.Items.Add("Show MOSS OCR Studio", null, (_, _) => Dispatcher.BeginInvoke(new Action(ShowMainWindow)));
         menu.Items.Add("Smart Snip", null, (_, _) => Dispatcher.BeginInvoke(new Action(() => _ = RunSmartSnipAsync())));
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Exit MDocr v1.0", null, (_, _) => Dispatcher.BeginInvoke(new Action(ExitApplication)));
+        menu.Items.Add("Exit MOSS OCR Studio", null, (_, _) => Dispatcher.BeginInvoke(new Action(ExitApplication)));
         _snipTrayIcon = new Forms.NotifyIcon
         {
-            Text = "MDocr v1.0 · Smart Snip",
+            Text = "MOSS OCR Studio · Smart Snip",
             Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application,
             ContextMenuStrip = menu
         };
@@ -198,11 +245,49 @@ public partial class MainWindow : Window
 
     void Window_Closing(object? sender, CancelEventArgs e)
     {
-        if (_allowApplicationExit) return;
+        if (_allowApplicationExit)
+        {
+            _paddleVlStartCts?.Cancel();
+            _paddleVlWorkbench.Dispose();
+            return;
+        }
         e.Cancel = true;
         Hide();
         _snipTrayIcon!.Visible = true;
         EnsureFloatingSnipWindow().Show();
+    }
+
+    async void PaddleWorkbench_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem item || !Enum.TryParse<ComputeBackend>(item.Tag?.ToString(), out var backend)) return;
+        _paddleVlStartCts?.Cancel();
+        _paddleVlStartCts?.Dispose();
+        _paddleVlStartCts = new CancellationTokenSource();
+        _paddleVlWorkbench.ReleaseInactiveEnginesAsync = ReleaseInactiveOcrEnginesAsync;
+        _paddleVlWorkbench.StatusChanged -= PaddleWorkbench_StatusChanged;
+        _paddleVlWorkbench.StatusChanged += PaddleWorkbench_StatusChanged;
+        try
+        {
+            StatusText.Content = "Checking PaddleOCR-VL models, runtime, and available memory…";
+            var url = await _paddleVlWorkbench.StartAsync(backend, _paddleVlStartCts.Token);
+            Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
+            StatusText.Content = $"PaddleOCR-VL workbench opened at {url}";
+        }
+        catch (OperationCanceledException) { StatusText.Content = "PaddleOCR-VL startup cancelled."; }
+        catch (Exception ex)
+        {
+            StatusText.Content = ex.Message;
+            MessageBox.Show(this, ex.Message, "PaddleOCR-VL Workbench", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    void PaddleWorkbench_StatusChanged(string status) => Dispatcher.BeginInvoke(new Action(() => StatusText.Content = status));
+
+    void StopPaddleWorkbench_Click(object sender, RoutedEventArgs e)
+    {
+        _paddleVlStartCts?.Cancel();
+        _paddleVlWorkbench.Stop();
+        StatusText.Content = "PaddleOCR-VL workbench stopped; existing OCR results remain available.";
     }
 
     Window EnsureFloatingSnipWindow()
@@ -224,7 +309,7 @@ public partial class MainWindow : Window
         var screen = Forms.Screen.PrimaryScreen?.WorkingArea ?? Forms.SystemInformation.WorkingArea;
         _floatingSnipWindow = new Window
         {
-            Title = "MDocr Smart Snip",
+            Title = "MOSS OCR Studio Smart Snip",
             Icon = this.Icon,
             Width = 62,
             Height = 62,
@@ -264,7 +349,13 @@ public partial class MainWindow : Window
     async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         WindowState = WindowState.Maximized;
+        LightOcrEngine.DataDirectoryOverride = ResolveDataDirectory();
         RestoreUiSettings();
+        var temp = TempCache.Apply(_tempCacheFolder, ResolveDataDirectory());
+        var disk = TempCache.CheckDrive(temp);
+        var pagefile = PagefilePolicy.Check();
+        if (!disk.Ok) StatusText.Content = disk.Message;
+        else if (!pagefile.Ok) StatusText.Content = pagefile.Message;
         OcrEngineChoice.SelectionChanged += OcrEngineChoice_Changed;
         await CheckModel();
         await CheckPaddle();
@@ -272,10 +363,23 @@ public partial class MainWindow : Window
         await CheckTesseract();
         CheckEasy();
         CheckNuqtaProfiles();
+        CheckLightOcr();
         _readinessKnown = true;
         _lastEngineIndex = OcrEngineChoice.SelectedIndex;
         UpdateSelectedModelLabels(SelectedEngine());
         UpdateImageView();
+        try
+        {
+            var flag = Path.Combine(ResolveDataDirectory(), "first-run.done");
+            if (!File.Exists(flag))
+            {
+                Directory.CreateDirectory(ResolveDataDirectory());
+                var dlg = new FirstRunWindow(() => ModelManager_Click(null!, null!), () => Diagnostics_Click(null!, null!));
+                dlg.ShowDialog();
+                File.WriteAllText(flag, dlg.Finished ? "finished" : "skipped");
+            }
+        }
+        catch { }
     }
 
     static IEnumerable<string> AppDirectories()
@@ -305,12 +409,82 @@ public partial class MainWindow : Window
     internal static string StorageConfigPath => File.Exists(Path.Combine(AppContext.BaseDirectory,"no-models.flag"))
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MOSS OCR Studio","storage.txt")
         : Path.Combine(AppContext.BaseDirectory,"storage.txt");
+    internal static void MigrateDataDirectoryIfNeeded()
+    {
+        try
+        {
+            if (File.Exists(StorageConfigPath)) return;
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MOSS_DATA_DIR"))) return;
+            var oldDir = Path.Combine(AppContext.BaseDirectory, "data");
+            var newDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MossOCRStudio");
+            if (!Directory.Exists(oldDir)) return;
+            if (Directory.Exists(newDir) && Directory.EnumerateFileSystemEntries(newDir).Any()) return;
+            Directory.CreateDirectory(newDir);
+            CopyDirectory(oldDir, newDir);
+            if (!DirectoriesMatch(oldDir, newDir)) return;
+            try { Directory.Delete(oldDir, true); } catch { }
+        }
+        catch { }
+    }
+
+    internal static bool MigrateDataDirectory(string source, string target)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(target)) return false;
+            if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) return true;
+            Directory.CreateDirectory(target);
+            CopyDirectory(source, target);
+            return DirectoriesMatch(source, target);
+        }
+        catch { return false; }
+    }
+
+    static void CopyDirectory(string source, string target)
+    {
+        Directory.CreateDirectory(target);
+        foreach (var dir in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(source, dir);
+            Directory.CreateDirectory(Path.Combine(target, rel));
+        }
+        foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(source, file);
+            var dest = Path.Combine(target, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            if (!File.Exists(dest) || new FileInfo(dest).Length != new FileInfo(file).Length)
+                File.Copy(file, dest, true);
+        }
+    }
+
+    static bool DirectoriesMatch(string source, string target)
+    {
+        try
+        {
+            var sourceFiles = Directory.GetFiles(source, "*", SearchOption.AllDirectories)
+                .Select(p => Path.GetRelativePath(source, p)).OrderBy(x => x).ToList();
+            var targetFiles = Directory.GetFiles(target, "*", SearchOption.AllDirectories)
+                .Select(p => Path.GetRelativePath(target, p)).OrderBy(x => x).ToList();
+            if (sourceFiles.Count != targetFiles.Count) return false;
+            for (int i = 0; i < sourceFiles.Count; i++)
+            {
+                if (!string.Equals(sourceFiles[i], targetFiles[i], StringComparison.Ordinal)) return false;
+                var s = new FileInfo(Path.Combine(source, sourceFiles[i]));
+                var t = new FileInfo(Path.Combine(target, targetFiles[i]));
+                if (!t.Exists || s.Length != t.Length) return false;
+            }
+            return true;
+        }
+        catch { return false; }
+    }
+
     static string LocateDataDirectory()
     {
         var config = StorageConfigPath;
         if (File.Exists(config)) return Path.GetFullPath(File.ReadAllText(config).Trim());
         if (File.Exists(Path.Combine(AppContext.BaseDirectory,"no-models.flag")))
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MOSS OCR Studio","data");
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MossOCRStudio");
         var configured = Environment.GetEnvironmentVariable("MOSS_DATA_DIR");
         if (string.IsNullOrWhiteSpace(configured))
         {
@@ -335,7 +509,7 @@ public partial class MainWindow : Window
             var data = Path.Combine(dir, "data");
             if (File.Exists(Path.Combine(data, "models", "ocria-nano", "manifest.json"))) return data;
         }
-        return string.IsNullOrWhiteSpace(configured) ? Path.Combine(AppContext.BaseDirectory, "data") : Path.GetFullPath(configured);
+        return string.IsNullOrWhiteSpace(configured) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MossOCRStudio") : Path.GetFullPath(configured);
     }
 
     Process Worker()
@@ -385,6 +559,12 @@ public partial class MainWindow : Window
 
     async Task CheckModel()
     {
+#if !RESEARCH_EDITION
+        _modelReady = false;
+        UpdateSelectedModelLabels(SelectedEngine());
+        await Task.CompletedTask;
+        return;
+#else
         ModelStatusIcon.Text = "◌"; ModelStatusIcon.Foreground = Brushes.DarkOrange; ModelStatus.Text = "OCRia 1.5 Loading…"; _modelReady = false;
         ToolbarModelStatus.Text = "OCRia 1.5 · Checking";
         try
@@ -413,40 +593,117 @@ public partial class MainWindow : Window
             ModelStatus.Text = "OCRia 1.5 Load Failed"; _modelReady = false; StatusText.Content = ex.Message;
             ToolbarModelStatus.Text = "OCRia 1.5 · Failed";
         }
+#endif
+    }
+
+    const string DocumentFilter = "Supported files|*.pdf;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp;*.webp|PDF files|*.pdf|Images|*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp;*.webp|All files|*.*";
+
+    static readonly string[] SupportedImageExtensions = [".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"];
+
+    internal static bool IsSupportedImagePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        var ext = Path.GetExtension(path);
+        return SupportedImageExtensions.Any(e => string.Equals(e, ext, StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static bool IsSupportedDocumentPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        return string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase) || IsSupportedImagePath(path);
+    }
+
+    internal async Task<(bool Ok, string? Error)> PickAndOpenDocumentAsync()
+    {
+        if (_workspaceView is PaddleVlWorkspaceView active && !active.CanClose())
+        {
+            const string busy = "Finish or cancel the current recognition before importing another document.";
+            StatusText.Content = busy;
+            return (false, busy);
+        }
+        var dialog = new OpenFileDialog
+        {
+            Title = "Open PDF or Image",
+            Filter = DocumentFilter,
+            CheckFileExists = true, Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != true) return (false, null);
+        return await OpenDocumentAsync(dialog.FileName);
     }
 
     async void Open_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog
+        var (ok, error) = await PickAndOpenDocumentAsync();
+        if (!ok && !string.IsNullOrWhiteSpace(error))
         {
-            Filter = "Supported files|*.pdf;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp;*.webp|PDF files|*.pdf|Images|*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp;*.webp|All files|*.*",
-            CheckFileExists = true, Multiselect = false
-        };
-        if (dialog.ShowDialog(this) == true) await OpenDocument(dialog.FileName);
+            if (_workspaceView is PaddleVlWorkspaceView paddle) paddle.ShowExternalMessage(error, isError: true);
+            else MessageBox.Show(this, error, "Open failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
-    async Task OpenDocument(string path)
+    internal async Task<(bool Ok, string? Error)> OpenDocumentAsync(string path)
     {
-        if (string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase)) await OpenPdf(path);
-        else await OpenImageFile(path);
-    }
-
-    async Task OpenPdf(string path)
-    {
-        var id = ++_opening;
-        var candidate = Path.GetFullPath(path);
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            const string message = "No file path was selected.";
+            StatusText.Content = message;
+            return (false, message);
+        }
+        string candidate;
+        try { candidate = Path.GetFullPath(path); }
+        catch (Exception ex)
+        {
+            var message = $"Invalid file path: {ex.Message}";
+            App.LogError("OpenDocument.InvalidPath", ex);
+            StatusText.Content = message;
+            return (false, message);
+        }
+        if (!File.Exists(candidate))
+        {
+            var message = $"File not found: {candidate}";
+            StatusText.Content = message;
+            return (false, message);
+        }
+        if (!IsSupportedDocumentPath(candidate))
+        {
+            var message = $"Unsupported document format '{Path.GetExtension(candidate)}'. Open a PDF, PNG, JPG, JPEG, BMP, TIFF, or WebP file.";
+            StatusText.Content = message;
+            return (false, message);
+        }
         try
         {
+            if (string.Equals(Path.GetExtension(candidate), ".pdf", StringComparison.OrdinalIgnoreCase))
+                return await OpenPdf(candidate);
+            return await OpenImageFile(candidate);
+        }
+        catch (Exception ex)
+        {
+            App.LogError("OpenDocument", ex);
+            var message = $"Open failed: {ex.Message}";
+            StatusText.Content = message;
+            return (false, message);
+        }
+    }
+
+    async Task<(bool Ok, string? Error)> OpenPdf(string path)
+    {
+        var id = ++_opening;
+        string? candidate = null;
+        try
+        {
+            candidate = Path.GetFullPath(path);
             StatusText.Content = $"Opening {Path.GetFileName(candidate)}…";
             var result = await Call(new { cmd = "page_count", path = candidate });
             var count = result.GetProperty("pages").GetInt32();
             if (count <= 0) throw new InvalidDataException("PDF has no pages");
-            if (id != _opening || !ConfirmReplaceDocument("Open document")) return;
+            if (id != _opening) return (false, null);
+            if (!ConfirmReplaceDocument("Open document")) return (false, null);
             _session++;
             _extractCts?.Cancel();
             _extractRunning = _hasEdits = _richDirty = false;
             ResetSurface(true);
-            _pdf = candidate; _currentImage = _selectedRegion = null; _rotation = _page = 0; _pages = count;
+            _pdf = candidate; _imagePath = null; _documentLabel = Path.GetFileName(candidate);
+            _currentImage = _selectedRegion = null; _rotation = _page = 0; _pages = count;
             ResetResults();
             _tops = new double[count + 1];
             // Unknown page dimensions remain metadata-only until a page enters
@@ -455,34 +712,55 @@ public partial class MainWindow : Window
             ExtractionMode.SelectedIndex = 4;
             PdfPage.Source = null; Pages.Items.Clear(); ViewerHint.Visibility = Visibility.Collapsed;
             for (var i = 0; i < _pages; i++) Pages.Items.Add(new PageThumb { Index = i, Label = $"Page {i + 1}" });
-            Pages.SelectedIndex = 0; PageLabel.Text = $"1 / {_pages}"; StatusText.Content = Path.GetFileName(path);
+            Pages.SelectedIndex = 0; PageLabel.Text = $"1 / {_pages}"; StatusText.Content = Path.GetFileName(candidate);
             await RenderPdfPage();
+            NotifyActiveWorkspaceDocumentChanged();
+            return (true, null);
         }
-        catch (Exception ex) { if (id != _opening) return; StatusText.Content = ex.Message; MessageBox.Show(this, ex.Message, "PDF open failed", MessageBoxButton.OK, MessageBoxImage.Error); }
+        catch (Exception ex)
+        {
+            if (id != _opening) return (false, null);
+            App.LogError("OpenPdf", ex);
+            var message = $"PDF open failed: {ex.Message}";
+            StatusText.Content = message;
+            return (false, message);
+        }
     }
 
-    async Task OpenImageFile(string path)
+    async Task<(bool Ok, string? Error)> OpenImageFile(string path)
     {
         var id = ++_opening;
-        var candidate = Path.GetFullPath(path);
+        string? candidate = null;
         try
         {
+            candidate = Path.GetFullPath(path);
             StatusText.Content = $"Opening {Path.GetFileName(candidate)}…";
             BitmapSource bitmap;
             try { bitmap = await Task.Run(() => LoadWpfBitmap(candidate)); }
-            catch
+            catch (Exception decodeError)
             {
+                Debug.WriteLine($"WPF image decode failed for {candidate}: {decodeError.Message}; trying local worker.");
                 var decoded = await Call(new { cmd = "load_image", path = candidate });
                 var bytes = Convert.FromBase64String(decoded.GetProperty("data").GetString()!);
                 bitmap = await Task.Run(() => PixelsToBitmap(bytes, decoded.GetProperty("width").GetInt32(), decoded.GetProperty("height").GetInt32()));
             }
-            if (id != _opening || !ConfirmReplaceDocument("Open document")) return;
+            if (id != _opening) return (false, null);
+            if (!ConfirmReplaceDocument("Open document")) return (false, null);
             _session++; _extractCts?.Cancel();
             _extractRunning = _hasEdits = _richDirty = false;
             ResetResults();
-            ShowImage(bitmap, Path.GetFileName(candidate)); StatusText.Content = Path.GetFileName(candidate);
+            ShowImage(bitmap, Path.GetFileName(candidate), candidate); StatusText.Content = Path.GetFileName(candidate);
+            NotifyActiveWorkspaceDocumentChanged();
+            return (true, null);
         }
-        catch (Exception ex) { StatusText.Content = $"Image open failed: {ex.Message}"; }
+        catch (Exception ex)
+        {
+            if (id != _opening) return (false, null);
+            App.LogError("OpenImageFile", ex);
+            var message = $"Image open failed: {ex.Message}";
+            StatusText.Content = message;
+            return (false, message);
+        }
     }
 
     static BitmapSource LoadWpfBitmap(string path)
@@ -492,9 +770,10 @@ public partial class MainWindow : Window
         bitmap.EndInit(); bitmap.Freeze(); return bitmap;
     }
 
-    void ShowImage(BitmapSource bitmap, string label)
+    void ShowImage(BitmapSource bitmap, string label, string? sourcePath = null)
     {
-        ResetSurface(false); _pdf = null; _currentImage = bitmap; _selectedRegion = null; _rotation = 0; _page = 0; _pages = 1;
+        ResetSurface(false); _pdf = null; _imagePath = sourcePath; _documentLabel = label;
+        _currentImage = bitmap; _selectedRegion = null; _rotation = 0; _page = 0; _pages = 1;
         _livePages.Clear();
         _failedPages.Clear(); _pendingSections = _pageSections = []; _richAppendedPages.Clear();
         ExtractionMode.SelectedIndex = 0;
@@ -942,9 +1221,21 @@ public partial class MainWindow : Window
     // Tesseract indices 7/8 and EasyOCR index 9 are appended AFTER Compare so
     // previously saved default_engine values (0-6) keep their meaning.
     // No silent remapping and no silent engine substitution, ever.
-    enum EngineKind { Auto, Ocria, Paddle, WindowsArabic, WindowsEnglish, NativePdf, Compare, TesseractFast, TesseractBest, EasyOcr, Standard, Mixed, English, PaddleEn, SqTiny, SqSmall, SqMedium, Nuqta08, Nuqta4B }
+    enum EngineKind { Auto, Ocria, Paddle, WindowsArabic, WindowsEnglish, NativePdf, Compare, TesseractFast, TesseractBest, EasyOcr, Standard, Mixed, English, PaddleEn, SqTiny, SqSmall, SqMedium, Nuqta08, Nuqta4B, Waraqa, RapidOcr }
 
-    EngineKind SelectedEngine() => (EngineKind)Math.Clamp(OcrEngineChoice.SelectedIndex, 0, 18);
+    EngineKind SelectedEngine() => (EngineKind)Math.Clamp(OcrEngineChoice.SelectedIndex, 0, 20);
+
+    internal bool SwitchToLighterEngine()
+    {
+        EngineKind? lighter = _rapidOcrReady ? EngineKind.RapidOcr
+            : _waraqaReady ? EngineKind.Waraqa
+            : _sqTinyReady ? EngineKind.SqTiny
+            : _modelReady ? EngineKind.Ocria : null;
+        if (lighter is null) return false;
+        if (_workspaceView is not null) WorkspaceBack_Click(this, new RoutedEventArgs());
+        OcrEngineChoice.SelectedIndex = (int)lighter.Value;
+        return SelectedEngine() == lighter.Value;
+    }
 
     static string? PaddleProfileOf(EngineKind engine) => engine switch
     {
@@ -976,6 +1267,8 @@ public partial class MainWindow : Window
         EngineKind.SqMedium => "Squiddle PP-OCRv6 Medium",
         EngineKind.Nuqta08 => "Nuqta Arabic OCR 0.8B Q4_K_M",
         EngineKind.Nuqta4B => "Nuqta Arabic OCR 4B Q4_K_M",
+        EngineKind.Waraqa => "Arabic Books (light)",
+        EngineKind.RapidOcr => "Fast general (light)",
         _ => "Auto (hybrid)"
     };
 
@@ -987,8 +1280,12 @@ public partial class MainWindow : Window
     {
         EngineKind.Auto or EngineKind.WindowsArabic or EngineKind.WindowsEnglish
             or EngineKind.NativePdf => true,
-        EngineKind.Compare => _modelReady || _paddleReady || _tessFastReady || _tessBestReady || _easyReady || _padEnReady || _sqTinyReady || _sqSmallReady || _sqMediumReady,
+        EngineKind.Compare => _modelReady || _paddleReady || _tessFastReady || _tessBestReady || _easyReady || _padEnReady || _sqTinyReady || _sqSmallReady || _sqMediumReady || _waraqaReady || _rapidOcrReady,
+#if RESEARCH_EDITION
         EngineKind.Ocria => _modelReady,
+#else
+        EngineKind.Ocria => false,
+#endif
         EngineKind.Paddle => _paddleReady,
         EngineKind.PaddleEn => _padEnReady,
         EngineKind.SqTiny => _sqTinyReady,
@@ -1002,6 +1299,8 @@ public partial class MainWindow : Window
         EngineKind.English => _englishReady,
         EngineKind.EasyOcr => _easyReady,
         EngineKind.Mixed => _easyReady && ModelRegistry.EasyOcrProbe().EnglishPresent,
+        EngineKind.Waraqa => _waraqaReady,
+        EngineKind.RapidOcr => _rapidOcrReady,
         _ => false
     };
 
@@ -1010,18 +1309,35 @@ public partial class MainWindow : Window
         var name = EngineDisplayName(engine);
         if (ToolbarModelStatus is not null) ToolbarModelStatus.Text = name;
         if (SelectedEngineStatus is not null) SelectedEngineStatus.Content = $"Model: {name}";
+        if (ModelStatus is null || ModelStatusIcon is null) return;
+        if (engine == EngineKind.Auto)
+        {
+            var ready = new[] { _modelReady, _paddleReady, _easyReady, _waraqaReady, _rapidOcrReady }.Count(x => x);
+            ModelStatusIcon.Text = ready > 0 ? "✓" : "○";
+            ModelStatusIcon.Foreground = ready > 0 ? (Brush)FindResource("SuccessBrush") : Brushes.Gray;
+            ModelStatus.Text = ready > 0 ? $"Auto Hybrid · {ready} Ready" : "Auto Hybrid · No Local Engine Ready";
+        }
+        else
+        {
+            var isReady = EngineSelectable(engine);
+            ModelStatusIcon.Text = isReady ? "✓" : "○";
+            ModelStatusIcon.Foreground = isReady ? (Brush)FindResource("SuccessBrush") : Brushes.Gray;
+            ModelStatus.Text = isReady ? $"{name} · Ready" : $"{name} · Not Installed";
+        }
     }
 
     void OcrEngineChoice_Changed(object sender, SelectionChangedEventArgs e)
     {
         var index = OcrEngineChoice.SelectedIndex;
         if (index < 0) return;
+        var choice = (EngineKind)Math.Clamp(index, 0, 20);
         // EasyOCR prerequisites may have been installed while the app was open;
         // re-probe the filesystem exactly as the Model Manager does.
-        if ((EngineKind)Math.Clamp(index, 0, 18) is EngineKind.EasyOcr or EngineKind.Mixed or EngineKind.English && !_easyReady) CheckEasy();
-        if (!_suppressEngineGuard && _readinessKnown && !EngineSelectable((EngineKind)Math.Clamp(index, 0, 18)))
+        if (choice is EngineKind.EasyOcr or EngineKind.Mixed or EngineKind.English && !_easyReady) CheckEasy();
+        if (choice is EngineKind.Waraqa or EngineKind.RapidOcr) CheckLightOcr();
+        if (!_suppressEngineGuard && _readinessKnown && !EngineSelectable(choice))
         {
-            var rejected = EngineDisplayName((EngineKind)Math.Clamp(index, 0, 18));
+            var rejected = EngineDisplayName(choice);
             StatusText.Content = $"{rejected} is not ready; selection kept at {EngineDisplayName((EngineKind)_lastEngineIndex)}. Open Model Manager to install or verify it — no substitution was made.";
             _suppressEngineGuard = true;
             try { OcrEngineChoice.SelectedIndex = _lastEngineIndex; }
@@ -1053,6 +1369,20 @@ public partial class MainWindow : Window
         // Validate a receipt from prior real inference without loading a model.
         _nuqta08Ready = ModelRegistry.NuqtaBenchmarkValid(17);
         _nuqta4bReady = ModelRegistry.NuqtaBenchmarkValid(18);
+    }
+
+    /// <summary>Readiness for the optional light CPU engines is filesystem + receipt
+    /// only at startup. No model is loaded until the engine is selected for OCR.</summary>
+    void CheckLightOcr()
+    {
+        try
+        {
+            _waraqaReady = LightOcrEngine.IsReady(LightOcrEngine.Waraqa.Id);
+            _rapidOcrReady = LightOcrEngine.IsReady(LightOcrEngine.RapidOcr.Id);
+            if (!_waraqaReady) Debug.WriteLine("Arabic Books (light) not ready: " + LightOcrEngine.Probe(LightOcrEngine.Waraqa.Id).Summary);
+            if (!_rapidOcrReady) Debug.WriteLine("Fast general (light) not ready: " + LightOcrEngine.Probe(LightOcrEngine.RapidOcr.Id).Summary);
+        }
+        catch (Exception ex) { _waraqaReady = _rapidOcrReady = false; Debug.WriteLine("Light OCR probe unavailable: " + ex.Message); }
     }
 
     /// <summary>PaddleOCR status through the worker: integrity-verified files on disk.
@@ -1149,7 +1479,8 @@ public partial class MainWindow : Window
         _session++;
         _extractCts?.Cancel();
         _extractRunning = _hasEdits = _richDirty = _userEditedDuringExtraction = false;
-        _originalText = _editedText = _lastEngine = ResultEngine.Text = ProgressLabel.Text = "";
+        _editorAppliedMode = -1; _editorAppliedText = null;
+        _originalText = _rawOcrText = _editedText = _lastEngine = ResultEngine.Text = ProgressLabel.Text = "";
         _formattedText = null;
         _pendingSections = _pageSections = [];
         _failedPages.Clear(); _livePages.Clear(); _richAppendedPages.Clear();
@@ -1204,6 +1535,8 @@ public partial class MainWindow : Window
                 if (engine is not (EngineKind.EasyOcr or EngineKind.Mixed or EngineKind.English)) StopEasyOcr();
                 if (_nuqtaWorker is not null) await _nuqtaWorker.StopAsync();
             }
+            if (engine is not EngineKind.Waraqa) LightOcrEngine.Stop(LightOcrEngine.Waraqa.Id);
+            if (engine is not EngineKind.RapidOcr) LightOcrEngine.Stop(LightOcrEngine.RapidOcr.Id);
             string text; string label;
             switch (scope)
             {
@@ -1256,6 +1589,7 @@ public partial class MainWindow : Window
             ExtractionProgress.Visibility = Visibility.Collapsed; ExtractionProgress.IsIndeterminate = false;
             ProcessingStatus.Content = $"Elapsed {timer.Elapsed:mm\\:ss}";
             ResultEngine.Text = _lastEngine;
+            LightOcrEngine.StopAll();
             }
         }
     }
@@ -1263,6 +1597,11 @@ public partial class MainWindow : Window
     async Task<(string Text, string Label)> ExtractImage(BitmapSource bitmap, int? targetWidth, EngineKind engine, Stopwatch timer, CancellationToken token, int pageNumber = -1)
     {
         var where = pageNumber >= 0 ? $"page {pageNumber + 1}" : "image";
+        if (_enhanceScan && engine is not (EngineKind.Auto or EngineKind.NativePdf or EngineKind.Compare))
+        {
+            ProcessingStatus.Content = $"Enhance scan · deskew, grayscale, illumination, denoise, upscale · {where}…";
+            bitmap = await Task.Run(() => EnhanceScanSource(bitmap), token);
+        }
         switch (engine)
         {
             case EngineKind.NativePdf:
@@ -1313,16 +1652,27 @@ public partial class MainWindow : Window
                 if (!EngineSelectable(engine)) throw new InvalidOperationException($"{EngineDisplayName(engine)} requires installed model + mmproj and a successful Arabic/English/mixed benchmark in Model Manager. No other engine was substituted.");
                 ProcessingStatus.Content = $"{EngineDisplayName(engine)} · llama.cpp CPU · {where}…";
                 return (await OcrNuqtaBitmap(bitmap,targetWidth,(int)engine,token),EngineDisplayName(engine));
+            case EngineKind.Waraqa:
+            case EngineKind.RapidOcr:
+                if (!EngineSelectable(engine)) throw new InvalidOperationException($"{EngineDisplayName(engine)} is not ready. Open Model Manager to download and verify its model files and embedded CPU runtime. No other engine was substituted.");
+                ProcessingStatus.Content = $"{EngineDisplayName(engine)} · CPU · {where}…";
+                return (await OcrLightBitmap(engine, bitmap, targetWidth, token), EngineDisplayName(engine));
             case EngineKind.Ocria:
+#if !RESEARCH_EDITION
+                throw new NotSupportedException("OCRia-nano 1.5 is disabled in the Public Edition (license restriction; see LICENSE_AUDIT.md).");
+#else
                 if (!_modelReady) throw new InvalidOperationException("OCRia 1.5 is not ready; use Model Manager");
                 ProcessingStatus.Content = $"OCRia-nano 1.5 on {where}…";
                 return (await OcrBitmap(bitmap, targetWidth, token), "OCRia-nano 1.5");
+#endif
             default:
+#if RESEARCH_EDITION
                 if (_modelReady)
                 {
                     ProcessingStatus.Content = $"OCRia-nano 1.5 on {where}…";
                     return (await OcrBitmap(bitmap, targetWidth, token), "OCRia-nano 1.5");
                 }
+#endif
                 ProcessingStatus.Content = $"Windows OCR on {where}…";
                 return (await WindowsOcrBitmap(bitmap, targetWidth, WindowsOcr.Arabic, token, autoLanguage: true),
                         "Windows OCR ar-SA/en-US (OCRia not ready)");
@@ -1516,6 +1866,8 @@ public partial class MainWindow : Window
                     recognition = watch.Elapsed.TotalMilliseconds-start-render;
                 }
                 var before = watch.Elapsed.TotalMilliseconds;
+                page.RawOriginal = page.Original;
+                page.Original = PrepareOcrText(page.RawOriginal);
                 page.Formatted = await Task.Run(() => FormatOcrPage(page.Original,page.Engine),token);
                 format = watch.Elapsed.TotalMilliseconds-before;
             }
@@ -1726,6 +2078,10 @@ public partial class MainWindow : Window
         else report.AppendLine("=== Tesseract Arabic Best · not installed (skipped; no substitution) ===\n");
         if (_easyReady) runs.Add(("EasyOCR Arabic (CPU)", () => OcrEasyBitmap(bitmap, targetWidth, token)));
         else report.AppendLine("=== EasyOCR Arabic (CPU) · not ready (skipped; no substitution) ===\n");
+        if (_waraqaReady) runs.Add(("Arabic Books (light) · Waraqa", () => OcrLightBitmap(EngineKind.Waraqa, bitmap, targetWidth, token)));
+        else report.AppendLine("=== Arabic Books (light) · not ready (skipped; no substitution) ===\n");
+        if (_rapidOcrReady) runs.Add(("Fast general (light) · RapidOCR", () => OcrLightBitmap(EngineKind.RapidOcr, bitmap, targetWidth, token)));
+        else report.AppendLine("=== Fast general (light) · not ready (skipped; no substitution) ===\n");
         runs.Add(($"Windows OCR {WindowsOcr.Arabic}", () => WindowsOcrBitmap(bitmap, targetWidth, WindowsOcr.Arabic, token)));
         runs.Add(($"Windows OCR {WindowsOcr.English}", () => WindowsOcrBitmap(bitmap, targetWidth, WindowsOcr.English, token)));
         foreach (var (name, run) in runs)
@@ -1742,6 +2098,27 @@ public partial class MainWindow : Window
             report.AppendLine();
         }
         return report.ToString().TrimEnd();
+    }
+
+    static BitmapSource EnhanceScanSource(BitmapSource source)
+    {
+        using var inputStream = new MemoryStream();
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(source));
+        encoder.Save(inputStream);
+        inputStream.Position = 0;
+        using var input = new System.Drawing.Bitmap(inputStream);
+        using var output = ScanEnhancer.Enhance(input);
+        using var outputStream = new MemoryStream();
+        output.Save(outputStream, System.Drawing.Imaging.ImageFormat.Png);
+        outputStream.Position = 0;
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.StreamSource = outputStream;
+        image.EndInit();
+        image.Freeze();
+        return image;
     }
 
     static string SavePng(BitmapSource bitmap, int? targetWidth)
@@ -1780,6 +2157,9 @@ public partial class MainWindow : Window
 
     async Task<string> OcrBitmap(BitmapSource bitmap, int? targetWidth, CancellationToken token = default)
     {
+#if !RESEARCH_EDITION
+        throw new NotSupportedException("OCRia-nano 1.5 is disabled in the Public Edition (license restriction; see LICENSE_AUDIT.md).");
+#else
         ProcessingStatus.Content = "Preparing image…";
         var payload = await Task.Run(() =>
         {
@@ -1796,6 +2176,7 @@ public partial class MainWindow : Window
         }, token);
         var result = await Call(new { cmd = "ocr_image", data = payload.Data, width = payload.Width, height = payload.Height }, token);
         return result.GetProperty("text").GetString() ?? "";
+#endif
     }
 
     /// <summary>Starts (once) the isolated EasyOCR Python worker. CPU-only and
@@ -1895,6 +2276,22 @@ public partial class MainWindow : Window
         return "Reader verified";
     }
 
+    /// <summary>Optional light CPU engines (Waraqa / RapidOCR) through the embedded
+    /// runtime worker. Lazy-loaded on first use and killed after the extraction run.</summary>
+    async Task<string> OcrLightBitmap(EngineKind engine, BitmapSource bitmap, int? targetWidth, CancellationToken token)
+    {
+        ProcessingStatus.Content = $"{EngineDisplayName(engine)} · CPU · preparing image…";
+        var png = await Task.Run(() => SavePng(bitmap, targetWidth), token);
+        try
+        {
+            var result = await LightOcrEngine.RecognizeAsync((int)engine, png, token);
+            _phaseDetail = $"seconds={result.Seconds:F2} peak_ws_mb={result.PeakWorkingSetBytes / 1048576d:F1}";
+            ProcessingStatus.Content = $"{EngineDisplayName(engine)} · {result.Seconds:F1} s · worker RAM {result.PeakWorkingSetBytes / 1048576d:F0} MB";
+            return result.Text;
+        }
+        finally { try { File.Delete(png); } catch { } }
+    }
+
     /// <summary>PaddleOCR PP-OCRv5 Arabic through the worker; the sessions stay loaded there.</summary>
     async Task<string> OcrPaddleBitmap(BitmapSource bitmap, int? targetWidth, CancellationToken token = default, string profile = "ar")
     {
@@ -1967,10 +2364,33 @@ public partial class MainWindow : Window
 
     void SetOcrResult(string text, string engine = "", List<PageExtraction>? sections = null)
     {
+        _rawOcrText = text;
+        text = PrepareOcrText(text);
         _originalText = text; _editedText = text; _hasEdits = false; _formattedText = null; _pageSections = sections ?? [];
+        _editorAppliedMode = -1; _editorAppliedText = null;
         _pendingSections = _pageSections;
         _lastEngine = engine; ResultEngine.Text = engine;
         ResultMode.SelectedIndex = 0; SetOutput(text); ApplyTextDirection();
+    }
+    string PrepareOcrText(string text)
+    {
+        var cleaned = PaddleVlResultSanitizer.Clean(text).Text;
+        return ImproveArabicText ? ArabicTextPostProcessor.Process(cleaned) : cleaned;
+    }
+    void RefreshArabicDisplay()
+    {
+        if (_hasEdits || _richDirty || _extractRunning) return;
+        foreach (var page in _pageSections.Where(p => p.RawOriginal.Length > 0))
+        {
+            page.Original = PrepareOcrText(page.RawOriginal);
+            page.Formatted = FormatOcrPage(page.Original, page.Engine);
+        }
+        _originalText = _pageSections.Count > 0
+            ? string.Join("\n\n", _pageSections.OrderBy(p => p.Number).Select(p => p.Original))
+            : PrepareOcrText(_rawOcrText);
+        _formattedText = null;
+        ResultMode_Changed(this, new SelectionChangedEventArgs(System.Windows.Controls.Primitives.Selector.SelectionChangedEvent,
+            new System.Collections.ArrayList(), new System.Collections.ArrayList()));
     }
     void SetOutput(string text) { _suppressOutputChange = true; OcrOutput.Text = text; OcrOutput.CaretIndex = 0; _suppressOutputChange = false; }
 
@@ -2028,6 +2448,10 @@ public partial class MainWindow : Window
     void ResultMode_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (OcrOutput is null) return;
+        if (_editorAppliedMode == ResultMode.SelectedIndex && _editorAppliedText is not null)
+        {
+            SetOutput(_editorAppliedText); ApplyTextDirection(); return;
+        }
         if (_hasEdits && ResultMode.SelectedIndex == 0) { SetOutput(_editedText); return; }
         if (_pageSections.Count > 0) { SetOutput(CurrentDisplayText()); ApplyTextDirection(); return; }
         switch (ResultMode.SelectedIndex)
@@ -2062,6 +2486,7 @@ public partial class MainWindow : Window
         if (_suppressOutputChange) return;
         if (_extractRunning) _userEditedDuringExtraction = true;
         _hasEdits = true; _editedText = OcrOutput.Text;
+        if (_editorAppliedMode == ResultMode.SelectedIndex) _editorAppliedText = OcrOutput.Text;
         if (!_expandedEditor) _richDirty = false;
         ApplyTextDirection();
     }
@@ -2153,8 +2578,13 @@ public partial class MainWindow : Window
             {
                 using var document = JsonDocument.Parse(File.ReadAllText(path));
                 foreach (var property in document.RootElement.EnumerateObject())
-                    settings[property.Name] = property.Value.ValueKind == JsonValueKind.Number
-                        ? property.Value.GetDouble() : property.Value.GetString() ?? "";
+                    settings[property.Name] = property.Value.ValueKind switch
+                    {
+                        JsonValueKind.Number => property.Value.GetDouble(),
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        _ => property.Value.GetString() ?? ""
+                    };
             }
             settings[key] = value;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -2178,11 +2608,28 @@ public partial class MainWindow : Window
                         .FirstOrDefault(item => item.Content?.ToString() == size.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     if (match is not null) EditorFontSize.SelectedItem = match;
                 }
-                if (root.TryGetProperty("default_engine", out var engine) && engine.TryGetInt32(out var index) && index is >= 0 and <= 16)
+                if (root.TryGetProperty("default_engine", out var engine) && engine.TryGetInt32(out var index) && index is >= 0 and <= 20)
                     OcrEngineChoice.SelectedIndex = index;
+                if (root.TryGetProperty("ui_direction", out var dir) && dir.ValueKind == JsonValueKind.String)
+                    _uiRtl = string.Equals(dir.GetString(), "rtl", StringComparison.OrdinalIgnoreCase);
+                if (root.TryGetProperty("improve_arabic_text", out var improve) && improve.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    _improveArabicText = improve.GetBoolean();
+                if (root.TryGetProperty("show_original_ocr", out var original) && original.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    _showOriginalOcr = original.GetBoolean();
+                if (root.TryGetProperty("memory_mode", out var memoryMode) && memoryMode.ValueKind == JsonValueKind.String &&
+                    Enum.TryParse<MemoryMode>(memoryMode.GetString(), true, out var parsedMode)) _memoryMode = parsedMode;
+                if (root.TryGetProperty("try_anyway_small_memory", out var trySmall) && trySmall.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    _tryAnywayWhenSmall = trySmall.GetBoolean();
+                if (root.TryGetProperty("temp_cache_folder", out var tempFolder) && tempFolder.ValueKind == JsonValueKind.String)
+                    _tempCacheFolder = tempFolder.GetString();
+                if (root.TryGetProperty("enhance_scan", out var enhance) && enhance.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    _enhanceScan = enhance.GetBoolean();
+                if (root.TryGetProperty("clean_paddle_result", out var cleanPaddle) && cleanPaddle.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    _cleanPaddleResult = cleanPaddle.GetBoolean();
             }
         }
         catch (Exception ex) { Debug.WriteLine($"Ignoring invalid UI preferences: {ex.Message}"); }
+        ApplyUiDirection();
         _editorFontLoaded = true;
     }
 
@@ -2201,11 +2648,113 @@ public partial class MainWindow : Window
     void BackToPdf_Click(object sender, RoutedEventArgs e)
     {
         if (!_expandedEditor) return;
-        if (_richDirty) SyncRichToCompact();
+        if (!_editorOpenedFromResult && _richDirty) SyncRichToCompact();
         _expandedEditor = false;
         ExpandedEditor.Visibility = Visibility.Collapsed;
         DocumentScroll.Visibility = Visibility.Visible;
         if (_pdf is null && _currentImage is null) ViewerHint.Visibility = Visibility.Visible;
+        if (_editorReturnToWorkspace) WorkspaceOverlay.Visibility = Visibility.Visible;
+        _editorReturnToWorkspace = false;
+        RichBackButton.Content = "← Back to PDF";
+        ApplyEditorResultButton.Visibility = Visibility.Collapsed;
+    }
+
+    string ActiveResultForEditor()
+    {
+        if (_hasEdits || _pageSections.Count == 0) return PaddleVlResultSanitizer.Clean(OcrOutput.Text).Text;
+        var withNumbers = CopyWithNumbers.IsChecked == true;
+        var formatted = ResultMode.SelectedIndex != 0;
+        return PaddleVlResultSanitizer.Clean(string.Join("\n\n", _pageSections.OrderBy(s => s.Number).Select(s =>
+            (withNumbers ? $"PAGE {s.Number + 1:D3}\n" : "") + (formatted ? s.Formatted : s.Original)))).Text;
+    }
+
+    void OpenResultInEditor_Click(object sender, RoutedEventArgs e) =>
+        OpenResultInEditor(ActiveResultForEditor(), text =>
+        {
+            _editorAppliedMode = ResultMode.SelectedIndex;
+            _editorAppliedText = text;
+            _editedText = text;
+            _hasEdits = true;
+            SetOutput(text);
+            ApplyTextDirection();
+        }, false);
+
+    internal void OpenResultInEditor(string result, Action<string> apply, bool fromWorkspace)
+    {
+        if (string.IsNullOrWhiteSpace(result)) { StatusText.Content = _uiRtl ? "لا توجد نتيجة لفتحها." : "No result to open."; return; }
+        var existing = RichPlainText().TrimEnd('\r', '\n');
+        var append = false;
+        if (_richDirty && existing.Length > 0 && existing != result)
+        {
+            var choice = PromptEditorImport();
+            if (choice is null) return;
+            append = choice.Value;
+        }
+        if (fromWorkspace) WorkspaceOverlay.Visibility = Visibility.Collapsed;
+        _editorReturnToWorkspace = fromWorkspace;
+        _editorOpenedFromResult = true;
+        _editorApplyToResult = apply;
+        RichBackButton.Content = _uiRtl ? "العودة إلى النتائج" : "← Back to results";
+        ApplyEditorResultButton.Content = _uiRtl ? "تطبيق على النتيجة" : "Apply to result";
+        ApplyEditorResultButton.Visibility = Visibility.Visible;
+        if (!_expandedEditor)
+        {
+            _expandedEditor = true;
+            DocumentScroll.Visibility = Visibility.Collapsed;
+            ViewerHint.Visibility = Visibility.Collapsed;
+            ExpandedEditor.Visibility = Visibility.Visible;
+        }
+        if (!append)
+        {
+            _writingRich = true;
+            try
+            {
+                var doc = new FlowDocument();
+                doc.SetResourceReference(TextElement.ForegroundProperty, "EditorForeground");
+                var paragraph = new Paragraph(new Run(result));
+                paragraph.FlowDirection = ParagraphIsArabic(result) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+                doc.Blocks.Add(paragraph);
+                RichEditor.Document = doc;
+            }
+            finally { _writingRich = false; }
+            _richDirty = false;
+        }
+        else
+        {
+            RichEditor.Document.Blocks.Add(new Paragraph(new Run(result))
+                { FlowDirection = ParagraphIsArabic(result) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight });
+            _richDirty = true;
+        }
+        UpdateRichCounts();
+        RichEditor.Focus();
+    }
+
+    bool? PromptEditorImport()
+    {
+        bool? selection = null;
+        var dialog = new Window { Owner = this, Title = _uiRtl ? "نص غير محفوظ" : "Unsaved editor text",
+            Width = 380, Height = 140, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize, FlowDirection = _uiRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight };
+        dialog.SetResourceReference(BackgroundProperty, "WindowBackground");
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock { Text = _uiRtl ? "يوجد نص غير محفوظ في المحرر." : "The editor contains unsaved text.", Margin = new Thickness(0, 0, 0, 14) });
+        var buttons = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
+        foreach (var (label, value) in new[] { (_uiRtl ? "استبدال" : "Replace", (bool?)false), (_uiRtl ? "إضافة" : "Append", (bool?)true), (_uiRtl ? "إلغاء" : "Cancel", (bool?)null) })
+        {
+            var button = new System.Windows.Controls.Button { Content = label, MinWidth = 76, Margin = new Thickness(4, 0, 0, 0) };
+            button.Click += (_, _) => { selection = value; dialog.Close(); };
+            buttons.Children.Add(button);
+        }
+        panel.Children.Add(buttons); dialog.Content = panel; dialog.ShowDialog();
+        return selection;
+    }
+
+    void ApplyEditorResult_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editorApplyToResult is null) return;
+        _editorApplyToResult(RichPlainText().TrimEnd('\r', '\n'));
+        _richDirty = false;
+        StatusText.Content = _uiRtl ? "طُبّق النص المحرر على النتيجة." : "Edited text applied to the result.";
     }
 
     string RichPlainText() => new TextRange(RichEditor.Document.ContentStart, RichEditor.Document.ContentEnd).Text;
@@ -2511,6 +3060,107 @@ public partial class MainWindow : Window
             }
         }
     }
+    void OpenPaddleVlWorkbench_Click(object sender, RoutedEventArgs e)
+    {
+        if (_extractRunning)
+        {
+            StatusText.Content = "Finish or cancel the current extraction before opening PaddleOCR-VL; only one neural OCR engine runs at a time.";
+            return;
+        }
+        ShowWorkspace("PaddleOCR-VL Workspace", new PaddleVlWorkspaceView(this));
+    }
+
+    internal bool IsUiRtl => _uiRtl;
+
+    /// <summary>
+    /// Releases inactive main-window OCR engines before PaddleOCR-VL loads so only
+    /// one neural OCR engine holds model weights at a time. Document and result
+    /// state stay intact; the released engines reload lazily on their next use.
+    /// </summary>
+    internal async Task ReleaseInactiveOcrEnginesAsync(CancellationToken token)
+    {
+        StopEasyOcr();
+        if (_nuqtaWorker is not null)
+        {
+            try { await _nuqtaWorker.StopAsync(); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { App.LogError("Main.ReleaseNuqta", ex); }
+        }
+        await ReleaseRustWorkerForNuqta(token);
+        try { _paddleVlWorkbench.Stop(); } catch { }
+    }
+
+    internal sealed record DocumentSnapshot(long Version, string Kind, string? Path, string DisplayName, int PageCount, int CurrentPage, bool HasDocument);
+
+    internal DocumentSnapshot GetDocumentSnapshot()
+    {
+        if (_pdf is not null && _pages > 0)
+            return new(_documentId, "pdf", _pdf,
+                string.IsNullOrWhiteSpace(_documentLabel) ? Path.GetFileName(_pdf) : _documentLabel,
+                _pages, Math.Clamp(_page, 0, _pages - 1), true);
+        if (_currentImage is not null)
+            return new(_documentId, "image", _imagePath,
+                string.IsNullOrWhiteSpace(_documentLabel) ? "Image" : _documentLabel,
+                1, 0, true);
+        return new(_documentId, "none", null, "", 0, 0, false);
+    }
+
+    internal BitmapSource? GetCurrentDocumentImage() => _currentImage;
+
+    internal async Task<BitmapSource?> RenderDocumentPreviewAsync(int pageIndex, CancellationToken token)
+    {
+        if (_currentImage is not null) return _currentImage;
+        var path = _pdf;
+        if (path is null) return null;
+        var page = Math.Clamp(pageIndex, 0, Math.Max(0, _pages - 1));
+        var size = await Call(new { cmd = "page_size", path, page }, token);
+        token.ThrowIfCancellationRequested();
+        if (!string.Equals(path, _pdf, StringComparison.Ordinal)) return null;
+        var widthPoints = size.GetProperty("width_points").GetDouble();
+        var heightPoints = size.GetProperty("height_points").GetDouble();
+        if (!(widthPoints > 0) || !(heightPoints > 0)) throw new InvalidDataException("PDF page has invalid dimensions.");
+        var width = Math.Clamp((int)Math.Round(widthPoints * 150d / 72d), 900, 2400);
+        var rendered = await Call(new { cmd = "render", path, page, width, rotation = 0 }, token);
+        token.ThrowIfCancellationRequested();
+        if (!string.Equals(path, _pdf, StringComparison.Ordinal)) return null;
+        var bytes = Convert.FromBase64String(rendered.GetProperty("data").GetString() ?? "");
+        return await Task.Run(() => PixelsToBitmap(bytes, rendered.GetProperty("width").GetInt32(), rendered.GetProperty("height").GetInt32()), token);
+    }
+
+    internal void NotifyActiveWorkspaceDocumentChanged()
+    {
+        if (_workspaceView is PaddleVlWorkspaceView paddle) paddle.OnDocumentChanged();
+    }
+
+    void SaveSearchablePdf_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pdf is null)
+        {
+            MessageBox.Show(this, "Open a scanned PDF first, then run OCR so page text is available.", "Searchable PDF", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var texts = new string[_pages];
+        if (_pageSections.Count > 0)
+        {
+            foreach (var section in _pageSections.OrderBy(s => s.Number))
+            {
+                var index = section.Number;
+                if (index >= 0 && index < texts.Length)
+                    texts[index] = section.Original ?? "";
+            }
+        }
+        else if (_pages == 1 && !string.IsNullOrWhiteSpace(_originalText))
+        {
+            texts[0] = _originalText;
+        }
+        if (!texts.Any(t => !string.IsNullOrWhiteSpace(t)))
+        {
+            MessageBox.Show(this, "No OCR text is available for this PDF yet. Run Extract Text first.", "Searchable PDF", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        ShowWorkspace("Searchable PDF Export", new SearchablePdfView(_pdf, texts));
+    }
+
     async void SaveTxt_Click(object sender, RoutedEventArgs e) => await SaveText("Text files|*.txt", "ocr-results.txt");
     void SaveWord_Click(object sender, RoutedEventArgs e)
     {
@@ -2532,16 +3182,111 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) == true) await File.WriteAllTextAsync(dialog.FileName, _expandedEditor ? RichPlainText() : OcrOutput.Text ?? "", new UTF8Encoding(false));
     }
 
-    async void PasteImage_Click(object sender, RoutedEventArgs e) => await PasteClipboardImage();
-
-    async Task PasteClipboardImage()
+    static bool TryGetClipboardImage(out BitmapSource? image, out string? error)
     {
-        if (!Clipboard.ContainsImage()) { StatusText.Content = "The clipboard does not contain an image"; return; }
-        var image = Clipboard.GetImage(); if (image is null) return; if (image.CanFreeze) image.Freeze();
-        if (!ConfirmReplaceDocument("Paste image")) return;
+        image = null; error = null;
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                var data = Clipboard.GetDataObject();
+                if (data is null) { error = "The clipboard is empty."; return false; }
+                if (data.GetDataPresent(DataFormats.Bitmap) && Clipboard.GetImage() is BitmapSource bitmap)
+                {
+                    if (bitmap.CanFreeze) bitmap.Freeze();
+                    image = bitmap; return true;
+                }
+                if (data.GetDataPresent("PNG") && data.GetData("PNG") is Stream pngStream)
+                {
+                    using var copy = new MemoryStream();
+                    if (pngStream.CanSeek) pngStream.Position = 0;
+                    pngStream.CopyTo(copy); copy.Position = 0;
+                    var decoder = new PngBitmapDecoder(copy, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                    if (decoder.Frames.Count > 0)
+                    {
+                        var frame = decoder.Frames[0];
+                        if (frame.CanFreeze) frame.Freeze();
+                        image = frame; return true;
+                    }
+                }
+                if (data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] files)
+                {
+                    var imageFile = files.FirstOrDefault(IsSupportedImagePath);
+                    if (imageFile is not null && File.Exists(imageFile))
+                    {
+                        try { image = LoadWpfBitmap(imageFile); return true; }
+                        catch (Exception ex) { error = $"Clipboard image file could not be decoded: {ex.Message}"; return false; }
+                    }
+                }
+                error = "The clipboard does not contain an image.";
+                return false;
+            }
+            catch (System.Runtime.InteropServices.COMException ex)
+            {
+                error = "The clipboard is busy; close the application using it and try again.";
+                if (attempt == 4) { App.LogError("Clipboard.GetImage", ex); return false; }
+                System.Threading.Thread.Sleep(80);
+            }
+            catch (Exception ex)
+            {
+                error = "Clipboard read failed: " + ex.Message;
+                App.LogError("Clipboard.GetImage", ex);
+                return false;
+            }
+        }
+        error ??= "The clipboard does not contain an image.";
+        return false;
+    }
+
+    static bool ClipboardContainsImage()
+    {
+        try
+        {
+            if (Clipboard.ContainsImage()) return true;
+            var data = Clipboard.GetDataObject();
+            if (data is null) return false;
+            if (data.GetDataPresent("PNG")) return true;
+            return data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] files && files.Any(IsSupportedImagePath);
+        }
+        catch { return false; }
+    }
+
+    async void PasteImage_Click(object sender, RoutedEventArgs e)
+    {
+        var runOcr = _workspaceView is not PaddleVlWorkspaceView;
+        var (ok, error) = await PasteClipboardDocumentAsync(runOcr);
+        if (!ok && !string.IsNullOrWhiteSpace(error))
+        {
+            StatusText.Content = error;
+            if (_workspaceView is PaddleVlWorkspaceView paddle) paddle.ShowExternalMessage(error, isError: true);
+        }
+    }
+
+    internal async Task<(bool Ok, string? Error)> PasteClipboardDocumentAsync(bool runOcr = false)
+    {
+        if (_workspaceView is PaddleVlWorkspaceView active && !active.CanClose())
+        {
+            const string busy = "Finish or cancel the current recognition before pasting another image.";
+            StatusText.Content = busy;
+            return (false, busy);
+        }
+        if (!TryGetClipboardImage(out var image, out var error) || image is null)
+        {
+            error ??= "The clipboard does not contain an image.";
+            StatusText.Content = error;
+            return (false, error);
+        }
+        if (!ConfirmReplaceDocument("Paste image")) return (false, null);
         _session++; _extractCts?.Cancel(); _extractRunning = _hasEdits = _richDirty = false; ResetResults();
-        ShowImage(image, "Clipboard image"); StatusText.Content = "Clipboard image pasted; running OCR…";
-        await RecognizeImmediate(image);
+        ShowImage(image, "Clipboard image");
+        StatusText.Content = "Clipboard image loaded";
+        NotifyActiveWorkspaceDocumentChanged();
+        if (runOcr)
+        {
+            StatusText.Content = "Clipboard image pasted; running OCR…";
+            await RecognizeImmediate(image);
+        }
+        return (true, null);
     }
 
     Task RecognizeImmediate(BitmapSource image, EngineKind? engineOverride = null)
@@ -2554,7 +3299,18 @@ public partial class MainWindow : Window
 
     void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) != 0 && Clipboard.ContainsImage()) { e.Handled = true; _ = PasteClipboardImage(); }
+        if (e.Key == Key.E && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            e.Handled = true;
+            if (_workspaceView is PaddleVlWorkspaceView paddle) paddle.OpenCurrentResultInEditor();
+            else OpenResultInEditor_Click(this, new RoutedEventArgs());
+            return;
+        }
+        if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) != 0 && ClipboardContainsImage())
+        {
+            e.Handled = true;
+            PasteImage_Click(this, new RoutedEventArgs());
+        }
         else if (e.Key == Key.O && (Keyboard.Modifiers & ModifierKeys.Control) != 0) { e.Handled = true; Open_Click(this, new RoutedEventArgs()); }
     }
 
@@ -2637,14 +3393,14 @@ public partial class MainWindow : Window
         Math.Min(first.X, second.X), Math.Min(first.Y, second.Y),
         Math.Abs(first.X - second.X), Math.Abs(first.Y - second.Y));
 
-    async void ModelManager_Click(object sender, RoutedEventArgs e)
+    void ModelManager_Click(object sender, RoutedEventArgs e)
     {
         if (_extractRunning || _downloadRunning) { StatusText.Content = "Finish extraction or download first."; return; }
-        var manager = new ModelManagerWindow(
+        var manager = new ModelManagerView(
             async () => { await CheckModel(); UpdateSelectedModelLabels(SelectedEngine()); return _modelReady; },
             async () => { await StartModelDownload(); return _modelReady; },
             () => _modelReady,
-            () => { _modelReady = false; try { _worker?.Kill(true); _worker?.Dispose(); } catch { } _worker = null; StopEasyOcr(); try { _nuqtaWorker?.StopAsync().GetAwaiter().GetResult(); } catch { } },
+            () => { _modelReady = false; try { _worker?.Kill(true); _worker?.Dispose(); } catch { } _worker = null; StopEasyOcr(); LightOcrEngine.StopAll(); try { _nuqtaWorker?.StopAsync().GetAwaiter().GetResult(); } catch { } },
             request => Call(request),
             async index =>
             {
@@ -2653,6 +3409,7 @@ public partial class MainWindow : Window
                 await CheckTesseract();
                 CheckEasy();
                 CheckNuqtaProfiles();
+                CheckLightOcr();
                 if (!EngineSelectable((EngineKind)index)) throw new InvalidOperationException("Verify this engine first.");
                 OcrEngineChoice.SelectedIndex = index;
                 SaveUiSetting("default_engine", index);
@@ -2660,19 +3417,152 @@ public partial class MainWindow : Window
             OcrEngineChoice.SelectedIndex,
             OcrEasyVerifyAsync,
             RunNuqtaBenchmarkAsync,
-            () => _nuqtaWorker?.StopAsync() ?? Task.CompletedTask) { Owner = this };
+            () => _nuqtaWorker?.StopAsync() ?? Task.CompletedTask);
         manager.ProgressSource = () => ProgressLabel.Text;
-        manager.Show();
+        ShowWorkspace("Model Manager", manager, () => _ = RefreshAfterModelManagerAsync());
+    }
+
+    async Task RefreshAfterModelManagerAsync()
+    {
         if (!_modelReady) await CheckModel();
-        // Installs/removals inside the manager change what is actually present;
-        // refresh readiness now instead of trusting the startup probe.
         await CheckPaddle();
         await CheckPaddleProfiles();
         await CheckTesseract();
         CheckEasy();
         CheckNuqtaProfiles();
+        CheckLightOcr();
         _lastEngineIndex = OcrEngineChoice.SelectedIndex;
         UpdateSelectedModelLabels(SelectedEngine());
+    }
+
+    void ApplyWorkspaceChrome(UIElement? view)
+    {
+        var paddle = view is PaddleVlWorkspaceView;
+        MainToolbarGrid.Visibility = paddle ? Visibility.Collapsed : Visibility.Visible;
+        SmartSnipButton.Visibility = paddle ? Visibility.Collapsed : Visibility.Visible;
+        SelectRegionButton.Visibility = paddle ? Visibility.Collapsed : Visibility.Visible;
+        ExtractTextButton.Visibility = paddle ? Visibility.Collapsed : Visibility.Visible;
+        ModelManagerButton.Visibility = paddle ? Visibility.Collapsed : Visibility.Visible;
+        PaddleWorkspaceButton.Visibility = paddle ? Visibility.Collapsed : Visibility.Visible;
+        MainToolbarOptions.Visibility = paddle ? Visibility.Collapsed : Visibility.Visible;
+        if (MainOptionsRow is not null) MainOptionsRow.Height = paddle ? new GridLength(0) : new GridLength(38);
+        if (PasteImageMainButton is not null)
+            PasteImageMainButton.ToolTip = paddle ? "Paste a clipboard image into the active document" : "Paste clipboard image (Ctrl+V)";
+
+        var mainVisibility = paddle ? Visibility.Collapsed : Visibility.Visible;
+        var paddleVisibility = paddle ? Visibility.Visible : Visibility.Collapsed;
+        MainModelStatusItem.Visibility = mainVisibility;
+        MainStatusSeparator1.Visibility = mainVisibility;
+        MainStatusSeparator2.Visibility = mainVisibility;
+        MainStatusSeparator3.Visibility = mainVisibility;
+        SelectedEngineStatus.Visibility = mainVisibility;
+        ProcessingStatus.Visibility = mainVisibility;
+
+        PaddleStatusSeparator1.Visibility = paddleVisibility;
+        PaddleWorkspaceStatusItem.Visibility = paddleVisibility;
+        PaddleStatusSeparator2.Visibility = paddleVisibility;
+        PaddleEngineStatusItem.Visibility = paddleVisibility;
+        PaddleStatusSeparator3.Visibility = paddleVisibility;
+        PaddleDocumentStatusItem.Visibility = paddleVisibility;
+        PaddleStatusSeparator4.Visibility = paddleVisibility;
+        PaddleProgressStatusItem.Visibility = paddleVisibility;
+        if (!paddle && StatusText is not null)
+        {
+            StatusText.Foreground = TryFindResource("MutedBrush") as Brush ?? Brushes.Gray;
+        }
+    }
+
+    internal void UpdatePaddleStatus(string engine, bool engineReady, string document, string progress, string message, bool isError)
+    {
+        if (_workspaceView is not PaddleVlWorkspaceView) return;
+        PaddleWorkspaceStatusText.Text = "Workspace: PaddleOCR-VL";
+        PaddleEngineStatusText.Text = "Engine: " + engine;
+        var success = TryFindResource("SuccessBrush") as Brush ?? Brushes.LimeGreen;
+        var muted = TryFindResource("MutedBrush") as Brush ?? Brushes.Gray;
+        var errorBrush = Brushes.Tomato;
+        PaddleEngineStatusText.Foreground = engineReady ? success : engine.StartsWith("Starting", StringComparison.OrdinalIgnoreCase) ? muted : errorBrush;
+        PaddleDocumentStatusText.Text = "Document: " + document;
+        PaddleProgressStatusText.Text = "Progress: " + progress;
+        if (!string.IsNullOrWhiteSpace(message))
+        {
+            StatusText.Content = message;
+            StatusText.Foreground = isError ? errorBrush : muted;
+        }
+    }
+
+    internal void ShowWorkspace(string title, UIElement view, Action? onClosed = null)
+    {
+        if (_workspaceView is IWorkspaceView current && !current.CanClose())
+        {
+            StatusText.Content = "Finish or cancel the current operation before leaving.";
+            return;
+        }
+        if (_workspaceView is IWorkspaceView previous) previous.OnClosed();
+        _workspaceView = view;
+        _workspaceClosed = onClosed;
+        WorkspaceTitle.Text = title;
+        WorkspaceContent.Content = view;
+        WorkspaceOverlay.Visibility = Visibility.Visible;
+        ApplyUiDirection();
+        ApplyWorkspaceChrome(view);
+        if (view is ModelManagerView manager)
+            manager.Navigate = (t, v) =>
+            {
+                if (!manager.CanClose()) { StatusText.Content = "Finish or cancel the current operation before leaving."; return; }
+                manager.OnClosed();
+                ShowWorkspace(t, v);
+            };
+        WorkspaceBackButton.Focus();
+    }
+
+    void WorkspaceBack_Click(object sender, RoutedEventArgs e)
+    {
+        if (_workspaceView is IWorkspaceView view && !view.CanClose())
+        {
+            StatusText.Content = "Finish or cancel the current operation before going back.";
+            return;
+        }
+        if (_workspaceView is IWorkspaceView closing) closing.OnClosed();
+        _workspaceView = null;
+        WorkspaceContent.Content = null;
+        WorkspaceOverlay.Visibility = Visibility.Collapsed;
+        ApplyWorkspaceChrome(null);
+        StatusText.Content = _pdf is not null || _currentImage is not null
+            ? (string.IsNullOrWhiteSpace(_documentLabel) ? "Document ready" : _documentLabel)
+            : "Ready";
+        var callback = _workspaceClosed;
+        _workspaceClosed = null;
+        callback?.Invoke();
+    }
+
+    void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        var view = new SettingsView(
+            () => SetTheme("Dark"),
+            () => SetTheme("Light"),
+            rtl => { _uiRtl = rtl; SaveUiSetting("ui_direction", rtl ? "rtl" : "ltr"); ApplyUiDirection(); },
+            _uiRtl,
+            () => ResolveDataDirectory(),
+            () => { var dir = ResolveDataDirectory(); Directory.CreateDirectory(dir); Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true }); },
+            _improveArabicText, value => { _improveArabicText = value; SaveUiSetting("improve_arabic_text", value); RefreshArabicDisplay(); },
+            _showOriginalOcr, value => { _showOriginalOcr = value; SaveUiSetting("show_original_ocr", value); RefreshArabicDisplay(); },
+            _enhanceScan, value => { _enhanceScan = value; SaveUiSetting("enhance_scan", value); },
+            _memoryMode, value => { _memoryMode = value; SaveUiSetting("memory_mode", value.ToString()); },
+            _tryAnywayWhenSmall, value => { _tryAnywayWhenSmall = value; SaveUiSetting("try_anyway_small_memory", value); },
+            _tempCacheFolder ?? TempCache.ChooseDefaultFromMachine(), value => { _tempCacheFolder = value; SaveUiSetting("temp_cache_folder", value); TempCache.Apply(value, ResolveDataDirectory()); },
+            _cleanPaddleResult, value => SetCleanPaddleResult(value));
+        ShowWorkspace("Settings", view);
+    }
+
+    void ApplyUiDirection()
+    {
+        if (WorkspaceOverlay is null) return;
+        WorkspaceOverlay.FlowDirection = _uiRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        if (WorkspaceBackArrow is not null) WorkspaceBackArrow.Text = _uiRtl ? "→" : "←";
+        if (OpenResultInEditorButton is not null) OpenResultInEditorButton.ToolTip = _uiRtl ? "فتح في محرر النصوص" : "Open in text editor";
+        if (RichBackButton is not null && _editorOpenedFromResult && _expandedEditor)
+            RichBackButton.Content = _uiRtl ? "العودة إلى النتائج" : "← Back to results";
+        if (ApplyEditorResultButton is not null) ApplyEditorResultButton.Content = _uiRtl ? "تطبيق على النتيجة" : "Apply to result";
     }
 
     async Task StartModelDownload()
@@ -2723,7 +3613,17 @@ public partial class MainWindow : Window
 
     async void Window_Drop(object sender, WpfDragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0) await OpenDocument(files[0]);
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || files.Length == 0) return;
+        e.Handled = true;
+        var path = files.FirstOrDefault(IsSupportedDocumentPath) ?? files[0];
+        if (_workspaceView is PaddleVlWorkspaceView paddle)
+        {
+            await paddle.OpenExternalFileAsync(path);
+            return;
+        }
+        var (ok, error) = await OpenDocumentAsync(path);
+        if (!ok && !string.IsNullOrWhiteSpace(error))
+            MessageBox.Show(this, error, "Open failed", MessageBoxButton.OK, MessageBoxImage.Error);
     }
 
 

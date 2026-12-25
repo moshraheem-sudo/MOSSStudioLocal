@@ -65,3 +65,14 @@ Thumbs.db
 Desktop.ini
 
 work/pdf-fixtures/
+
+# Exclude all local runtime/model/data & nested upstream caches
+data/
+integration/ocrgraft/upstream/
+integration/ocrgraft/test-outputs/
+work/ui-shots/
+work/build-*/
+work/v101-test/
+work/*.png
+work/*.err
+*.sha256

@@ -1,0 +1,217 @@
+{
+  "schemaVersion": 1,
+  "updatedUtc": "2026-12-25T16:57:00Z",
+  "policyNote": "On-demand downloading does NOT bypass model license restrictions. Components prohibited for public distribution as part of a competing OCR/document-parsing product are gated out of Public/Release editions via compile-time RESEARCH_EDITION / PUBLIC_EDITION flags.",
+  "editions": {
+    "Research": {
+      "defineConstant": "RESEARCH_EDITION",
+      "configurations": ["Debug", "Research"],
+      "includesOcriaNano": true
+    },
+    "Public": {
+      "defineConstant": "PUBLIC_EDITION",
+      "configurations": ["Release", "Public"],
+      "includesOcriaNano": false
+    }
+  },
+  "components": [
+    {
+      "id": "ocria-nano-1.5",
+      "name": "OCRia-nano 1.5",
+      "category": "model_weights",
+      "license": "OCRia-nano-1 Model License (Modified OpenRAIL-M)",
+      "licensor": "LlamaIndex, Inc.",
+      "sourceUrl": "https://huggingface.co/llamaindex/OCRia-nano/blob/main/LICENSE",
+      "localLicensePath": "data/models/ocria-nano/LICENSE",
+      "researchUse": true,
+      "commercialUse": "restricted",
+      "commercialNotes": "Prohibited if annual revenue > $2M OR funding > $2M, AND prohibited as part of any Competing Service (including software offering OCR/document parsing) regardless of revenue/funding except for Research Purposes.",
+      "publicDistribution": false,
+      "onDemandDownloadInPublicEdition": false,
+      "status": "RESEARCH_ONLY_PERMISSION_REQUIRED"
+    },
+    {
+      "id": "liteparse",
+      "name": "LiteParse (Rust crate)",
+      "category": "engine_code",
+      "license": "Apache-2.0",
+      "sourceUrl": "https://github.com/run-llama/liteparse/blob/main/LICENSE",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "paddleocr-ppocrv5-ar-en",
+      "name": "PaddleOCR PP-OCRv5 (det, Arabic, English)",
+      "category": "model_weights",
+      "license": "Apache-2.0",
+      "sourceUrl": "https://huggingface.co/PaddlePaddle",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "paddleocr-vl-1.8",
+      "name": "PaddleOCR-VL-1.8 GGUF + mmproj + PP-DocLayoutV4",
+      "category": "model_weights",
+      "license": "Apache-2.0",
+      "sourceUrl": "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "paddleocr-vl-web",
+      "name": "paddleocr-vl-web workbench",
+      "category": "ui_code",
+      "license": "Apache-2.0",
+      "sourceUrl": "https://github.com/hqman/paddleocr-vl-web",
+      "localLicensePath": "integration/paddle-vl/upstream/LICENSE",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "squiddle-ppocrv6",
+      "name": "Squiddle PP-OCRv6 (Tiny, Small, Medium)",
+      "category": "model_weights",
+      "license": "Apache-2.0",
+      "sourceUrl": "https://huggingface.co/storytracer/squiddleocr",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "nuqta-arabic-ocr",
+      "name": "Nuqta Arabic OCR (0.8B & 4B GGUF + mmproj)",
+      "category": "model_weights",
+      "license": "Apache-2.0",
+      "sourceUrl": "https://huggingface.co/SalahALHaismawi/Nuqta-Arabic-OCR-0.8B-GGUF",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "waraqa",
+      "name": "Waraqa v0.1.0 (Arabic Books light)",
+      "category": "model_weights",
+      "license": "Apache-2.0",
+      "sourceUrl": "https://huggingface.co/ieasybooks-org/waraqa",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "rapidocr-ar-monkt",
+      "name": "RapidOCR 3.10 + Arabic PP-OCRv3 ONNX",
+      "category": "model_weights",
+      "license": "Apache-2.0",
+      "sourceUrl": "https://huggingface.co/monkt/paddleocr-onnx",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "tesseract-5",
+      "name": "Tesseract OCR 5 + tessdata (Standard/Fast/Best)",
+      "category": "runtime_and_models",
+      "license": "Apache-2.0 (Leptonica: BSD-2-Clause)",
+      "sourceUrl": "https://github.com/tesseract-ocr/tesseract",
+      "localLicensePath": "data/models/Tesseract/doc/LICENSE",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "easyocr",
+      "name": "EasyOCR 1.7.2 + weights (craft_mlt_25k, arabic, english_g2)",
+      "category": "runtime_and_models",
+      "license": "Apache-2.0 (PyTorch/torchvision: BSD-3-Clause)",
+      "sourceUrl": "https://github.com/JaidedAI/EasyOCR",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "llama-cpp",
+      "name": "llama.cpp (b13159 / b13435 CPU)",
+      "category": "runtime",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/ggml-org/llama.cpp",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "ocrgraft",
+      "name": "ocrgraft (commit c93db99abe88703684667932b4ef59f36b20cb4e)",
+      "category": "post_processing",
+      "license": "Apache-2.0",
+      "sourceUrl": "https://github.com/IamSmokeY/ocrgraft",
+      "localLicensePath": "integration/ocrgraft/upstream/LICENSE",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "onnxruntime",
+      "name": "ONNX Runtime",
+      "category": "runtime",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/microsoft/onnxruntime",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "pdfium",
+      "name": "PDFium",
+      "category": "runtime",
+      "license": "BSD-3-Clause",
+      "sourceUrl": "https://pdfium.googlesource.com/pdfium/",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    },
+    {
+      "id": "python-3.12",
+      "name": "Python 3.12 / 3.14",
+      "category": "runtime",
+      "license": "PSF License",
+      "sourceUrl": "https://www.python.org/",
+      "researchUse": true,
+      "commercialUse": true,
+      "publicDistribution": true,
+      "onDemandDownloadInPublicEdition": true,
+      "status": "APPROVED"
+    }
+  ]
+}

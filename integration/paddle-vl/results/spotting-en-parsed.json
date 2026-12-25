@@ -1,0 +1,31 @@
+{
+  "regions": [
+    {
+      "index": 1,
+      "label": "text",
+      "text": "OCR SAMPLE 2026 - English",
+      "points": [
+        [
+          66.0,
+          48.4
+        ],
+        [
+          1593.9,
+          48.4
+        ],
+        [
+          1593.9,
+          168.2
+        ],
+        [
+          66.0,
+          168.2
+        ]
+      ],
+      "image_url": null
+    }
+  ],
+  "markdown": "OCR SAMPLE 2026 - English",
+  "image_width": 1650,
+  "image_height": 200
+}

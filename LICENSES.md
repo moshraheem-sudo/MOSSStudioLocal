@@ -26,3 +26,12 @@ Models downloaded on demand by the Model Manager (never bundled; user downloads 
 - OCRia-nano weights: covered by the OCRia-nano-1 Model License (LlamaIndex). Personal/research use is permitted subject to the full license; a competing OCR/parsing product may need separate permission. Weights are NOT bundled with MDocr and are downloaded only when the user chooses them in Model Manager.
 
 Catalogue entries excluded from distribution over license terms: Kraken historical handwriting (CC-BY-NC-SA-4.0) and ocrs/RTen weights (CC-BY-SA-4.0); TrOCR entries excluded (no explicit weight license).
+
+## Additional components (2026-12-18 audit)
+
+- PaddleOCR-VL-1.8 / PaddleOCR-VL-1.8-GGUF / PP-DocLayoutV4 (PaddlePaddle, Hugging Face): Apache-2.0. Model weights are NOT bundled; downloaded on demand with pinned revision and SHA-256.
+- paddleocr-vl-web workbench (https://github.com/hqman/paddleocr-vl-web): upstream license file is included in `integration/paddle-vl/upstream/LICENSE` and copied to `PaddleVL/LICENSE`. Local patch: trailing EOS token handling in `app.py`.
+- ocrgraft (https://github.com/IamSmokeY/ocrgraft, commit c93db99abe88703684667932b4ef59f36b20cb4e): Apache-2.0; license in `integration/ocrgraft/upstream/LICENSE`. Not bundled in the base portable ZIP; installed in an optional isolated runtime.
+- llama.cpp (ggml-org/llama.cpp): MIT; optional runtime, not bundled.
+- Tesseract OCR 5: Apache-2.0; Leptonica BSD-2-Clause; optional runtime/traineddata, not bundled.
+- Python 3.12: PSF License; optional isolated runtimes, not bundled.

@@ -15,15 +15,30 @@ using MessageBox = System.Windows.MessageBox;
 using MenuItem = System.Windows.Controls.MenuItem;
 using VerticalAlignment = System.Windows.VerticalAlignment;
 
+using UserControl = System.Windows.Controls.UserControl;
+using ProgressBar = System.Windows.Controls.ProgressBar;
+using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
+
 namespace Moss.Native;
 
 /// <summary>Compact registry-backed manager for local and system OCR engines.</summary>
-public sealed partial class ModelManagerWindow : Window
+public sealed partial class ModelManagerView : UserControl, IWorkspaceView
 {
+    public Action<string, UIElement>? Navigate { get; set; }
+    public bool CanClose() => !_busy;
+    public void OnClosed() { _cancelSource?.Cancel(); }
+    void ShowRuntimeManager() => Navigate?.Invoke("Runtime Manager", new RuntimeManagerView());
+
     // Must match the persisted engine selector indices.
     static readonly string[] EngineNames =
     [
-        "Auto (hybrid)", "OCRia-nano 1.5", "PaddleOCR PP-OCRv5 Arabic", "Windows OCR Arabic", "Windows OCR English", "Native PDF text", "Compare engines", "Tesseract Arabic Fast", "Tesseract Arabic Best", "EasyOCR Arabic", "Tesseract Standard", "EasyOCR Arabic + English", "EasyOCR English", "PaddleOCR PP-OCRv5 English", "Squiddle PP-OCRv6 Tiny", "Squiddle PP-OCRv6 Small", "Squiddle PP-OCRv6 Medium", "Nuqta Arabic OCR 0.8B Q4_K_M", "Nuqta Arabic OCR 4B Q4_K_M (Advanced)"
+        "Auto (hybrid)",
+#if RESEARCH_EDITION
+        "OCRia-nano 1.5",
+#else
+        "(disabled)",
+#endif
+        "PaddleOCR PP-OCRv5 Arabic", "Windows OCR Arabic", "Windows OCR English", "Native PDF text", "Compare engines", "Tesseract Arabic Fast", "Tesseract Arabic Best", "EasyOCR Arabic", "Tesseract Standard", "EasyOCR Arabic + English", "EasyOCR English", "PaddleOCR PP-OCRv5 English", "Squiddle PP-OCRv6 Tiny", "Squiddle PP-OCRv6 Small", "Squiddle PP-OCRv6 Medium", "Nuqta Arabic OCR 0.8B Q4_K_M", "Nuqta Arabic OCR 4B Q4_K_M (Advanced)", "Arabic Books (light)", "Fast general (light)"
     ];
 
     static string TesseractDirectory => Path.Combine(DataDirectory, "tools", "tesseract");
@@ -47,15 +62,13 @@ public sealed partial class ModelManagerWindow : Window
     string _paddleState = "unknown";
     bool _paddleReady;
 
-    public ModelManagerWindow(Func<Task<bool>> verify, Func<Task<bool>> install, Func<bool> ready,
+    public ModelManagerView(Func<Task<bool>> verify, Func<Task<bool>> install, Func<bool> ready,
         Action stopWorker, Func<object, Task<JsonElement>> call, Func<int, Task>? applyEngine = null, int defaultEngine = 0,
         Func<int,Task<string>>? easyVerify = null, Func<int,string,CancellationToken,Task<string>>? nuqtaVerify = null,
         Func<Task>? stopNuqta = null)
     {
         _verify = verify; _install = install; _ready = ready; _stopWorker = stopWorker; _applyEngine = applyEngine; _call = call; _easyVerify = easyVerify;
         _nuqtaVerify = nuqtaVerify; _stopNuqta = stopNuqta;
-        Title = "Model Manager"; Width = 1160; Height = 560; MinWidth = 980; MinHeight = 340;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "WindowBackground");
         SetResourceReference(ForegroundProperty, "ForegroundBrush");
         FontSize = 12;
@@ -78,6 +91,8 @@ public sealed partial class ModelManagerWindow : Window
         root.Children.Add(footer);
         DockPanel.SetDock(_cancel, Dock.Right);
         footer.Children.Add(_cancel);
+        DockPanel.SetDock(_progress, Dock.Right);
+        footer.Children.Add(_progress);
         foreach (var (caption, action) in new (string,Func<Task>)[] { ("Storage…",Storage) })
         {
             var button = new Button { Content = caption, FontSize = 11 };
@@ -87,7 +102,6 @@ public sealed partial class ModelManagerWindow : Window
         }
         AddSetupActions(footer);
         root.Children.Add(new ScrollViewer { Content = _table, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch });
-        Closing += (_, e) => e.Cancel = _busy;
         Loaded += async (_, _) => await Run(async () =>
         {
             _languages = (await WindowsOcr.InstalledLanguagesAsync()).ToList();
@@ -97,13 +111,14 @@ public sealed partial class ModelManagerWindow : Window
 
     readonly Grid _table = new();
     readonly Button _cancel = new() { Content = "Cancel", Visibility = Visibility.Collapsed };
+    readonly ProgressBar _progress = new() { Width = 180, Height = 12, Minimum = 0, Maximum = 100, Margin = new Thickness(4,0,4,0), VerticalAlignment = VerticalAlignment.Center };
     List<string> _languages = [];
     int _default;
     internal Func<string>? ProgressSource { get; set; }
     void AddSetupActions(DockPanel footer)
     {
         foreach (var (caption,action) in new (string,Func<Task>)[]
-            { ("Runtime Manager…",() => { new RuntimeManagerWindow { Owner = this }.ShowDialog(); return Task.CompletedTask; }),
+            { ("Runtime Manager…",() => { ShowRuntimeManager(); return Task.CompletedTask; }),
               (File.Exists(NuqtaWorker.ServerPath) ? "Remove llama.cpp CPU runtime" : "Install llama.cpp CPU runtime…",SetupNuqtaRuntime) })
         {
             var button = new Button { Content=caption, FontSize=11 };
@@ -117,7 +132,7 @@ public sealed partial class ModelManagerWindow : Window
         var target = NuqtaWorker.RuntimeDirectory;
         if (File.Exists(NuqtaWorker.ServerPath))
         {
-            if (MessageBox.Show(this,$"Remove the optional llama.cpp CPU runtime from:\n{target}?\nNuqta model weights will remain installed.","Remove runtime",MessageBoxButton.YesNo,MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            if (MessageBox.Show(Window.GetWindow(this)!,$"Remove the optional llama.cpp CPU runtime from:\n{target}?\nNuqta model weights will remain installed.","Remove runtime",MessageBoxButton.YesNo,MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             if (_stopNuqta is not null) await _stopNuqta();
             Directory.Delete(target,true);
             _message.Text = "llama.cpp CPU runtime removed; model weights were kept.";
@@ -138,7 +153,7 @@ public sealed partial class ModelManagerWindow : Window
         }
         var available = NuqtaWorker.AvailablePhysicalRamBytes();
         EnsureNuqtaDiskReserve(Path.GetDirectoryName(target)!,pinnedSize);
-        if (MessageBox.Show(this,$"Install the separate llama.cpp b13159 Windows x64 CPU runtime?\nDownload: {pinnedSize:N0} bytes (24.5 MiB), plus extracted files.\nHardware: x64 CPU, 2 inference threads; no CUDA/Vulkan runtime.\nMemory is model-dependent: 0.8B ~1.6 GB; 4B ~6 GB. Available now: {available/1073741824d:F1} GB.\nLicense: MIT. The runtime and its license stay under the data directory and are excluded from published app files.\n\nThe release does not publish a SHA-256 digest; installation checks its pinned official URL/version and exact byte length, then records the downloaded archive SHA-256.","Install optional runtime",MessageBoxButton.YesNo,MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(Window.GetWindow(this)!,$"Install the separate llama.cpp b13159 Windows x64 CPU runtime?\nDownload: {pinnedSize:N0} bytes (24.5 MiB), plus extracted files.\nHardware: x64 CPU, 2 inference threads; no CUDA/Vulkan runtime.\nMemory is model-dependent: 0.8B ~1.6 GB; 4B ~6 GB. Available now: {available/1073741824d:F1} GB.\nLicense: MIT. The runtime and its license stay under the data directory and are excluded from published app files.\n\nThe release does not publish a SHA-256 digest; installation checks its pinned official URL/version and exact byte length, then records the downloaded archive SHA-256.","Install optional runtime",MessageBoxButton.YesNo,MessageBoxImage.Question) != MessageBoxResult.Yes) return;
 
         var parent = Path.GetDirectoryName(target)!;
         Directory.CreateDirectory(parent);
@@ -200,6 +215,9 @@ public sealed partial class ModelManagerWindow : Window
     }
     async Task<bool> InstallOcria()
     {
+#if !RESEARCH_EDITION
+        throw new NotSupportedException("OCRia-nano 1.5 download is disabled in the Public Edition (license restriction; see LICENSE_AUDIT.md).");
+#else
         var run = _install();
         while (!run.IsCompleted)
         {
@@ -207,6 +225,7 @@ public sealed partial class ModelManagerWindow : Window
             await Task.WhenAny(run,Task.Delay(300));
         }
         return await run;
+#endif
     }
 
         bool _busy;
@@ -275,10 +294,13 @@ public sealed partial class ModelManagerWindow : Window
                 Grid.SetColumnSpan(stripe, headers.Length);
                 Cell(stripe,0);
             }
-            bool managed = m.Id is "ocria" or "paddle" or "paddle-en" or "sq-tiny" or "sq-small" or "sq-medium" or "nuqta-0.8b" or "nuqta-4b";
+            bool managed = m.Id is "paddle" or "paddle-en" or "sq-tiny" or "sq-small" or "sq-medium" or "nuqta-0.8b" or "nuqta-4b" or "paddleocr-vl-1.8";
+            if (m.Id == "ocria" && ModelRegistry.OcriaDownloadEnabled) managed = true;
             bool tesseract = m.Id.StartsWith("tess-");
             bool easy = m.Id.StartsWith("easy");
             bool nuqta = m.Id.StartsWith("nuqta-");
+            bool light = LightOcrEngine.SpecForId(m.Id) is not null;
+            managed = managed || light;
             bool weights = easy || tesseract || nuqta;
             if (m.Id == "paddle")
             {
@@ -319,14 +341,17 @@ public sealed partial class ModelManagerWindow : Window
             if (_broken.Contains(m.Id) && m.SizeBytes > 0) m.State = ModelState.RepairRequired;
             bool available = m.State == ModelState.Ready || managed && m.State == ModelState.Installed;
             bool missing = m.State is ModelState.NotInstalled or ModelState.PartiallyInstalled or ModelState.RepairRequired or ModelState.RuntimeMissing ||
-                (easy && Files(m).Any(f => !File.Exists(f.Path)));
+                (easy && Files(m).Any(f => !File.Exists(f.Path))) ||
+                (light && Files(m).Any(f => !File.Exists(f.Path)));
             var name = Label(m.Name);
             name.ToolTip = m.Languages;
             Cell(name,0);
             Cell(Label(m.Languages),1);
             var requiredNuqtaBytes = m.Id switch { "nuqta-0.8b" => 764_582_208L, "nuqta-4b" => 3_572_099_072L, _ => 0L };
-            var sizeText = requiredNuqtaBytes > 0
-                ? $"{m.SizeBytes/1048576d:F1} / {requiredNuqtaBytes/1048576d:F1} MiB"
+            var downloadBytes = Files(m).Sum(f => f.ExpectedBytes ?? 0);
+            if (requiredNuqtaBytes > 0) downloadBytes = requiredNuqtaBytes;
+            var sizeText = downloadBytes > 0
+                ? $"{m.SizeBytes/1048576d:F1} / {downloadBytes/1048576d:F1} MiB"
                 : m.SizeBytes > 0 ? $"{m.SizeBytes/1048576d:F1} MiB" : "—";
             Cell(Label(sizeText),2);
             Cell(Label(m.EngineIndex < 0 ? "System" : m.StateLabel),3);
@@ -338,7 +363,7 @@ public sealed partial class ModelManagerWindow : Window
                 Cell(button,col);
                 return button;
             }
-            Add(4, local ? (missing ? "Download" : "Install/Repair") : m.Id.StartsWith("win-") ? "Languages…" : "—",
+            Add(4, local ? (missing ? (_broken.Contains(m.Id) || m.State == ModelState.RepairRequired ? "Repair" : "Download") : "Install/Repair") : m.Id.StartsWith("win-") ? "Languages…" : "—",
                 local || m.Id.StartsWith("win-"), async () =>
             {
                 if (!local) { Process.Start(new ProcessStartInfo("ms-settings:regionlanguage") { UseShellExecute = true }); return; }
@@ -365,9 +390,11 @@ public sealed partial class ModelManagerWindow : Window
                     if ((easy && !ModelRegistry.EasyOcrProbe().RuntimePresent) ||
                         (tesseract && (!File.Exists(ModelRegistry.TesseractExe) || !File.Exists(Path.Combine(Path.GetDirectoryName(ModelRegistry.TesseractExe)!, "libtesseract-5.dll")))))
                     {
-                        if (MessageBox.Show(this, $"{m.Name} needs its optional runtime. Open Runtime Manager to install it?", "Runtime required", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
-                            new RuntimeManagerWindow { Owner = this }.ShowDialog();
+                        if (MessageBox.Show(Window.GetWindow(this)!, $"{m.Name} needs its optional runtime. Open Runtime Manager to install it?", "Runtime required", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                            ShowRuntimeManager();
                     }
+                    if (light && !LightOcrEngine.RuntimePresent(m.Id))
+                        throw new InvalidOperationException($"{m.Name} needs the embedded CPU Python runtime (data/runtimes/ocrgraft-py312 or {LightOcrEngine.SpecForId(m.Id)!.RuntimeDirectoryName}) and worker script. No system Python install is required; restore the embedded runtime folder, then download again.");
                     await Weights(m,true,_cancelSource.Token);
                 }
                 _broken.Remove(m.Id);
@@ -389,7 +416,11 @@ public sealed partial class ModelManagerWindow : Window
                 var menu = new System.Windows.Controls.ContextMenu();
                 var import = new MenuItem { Header = "Add model from folder…" };
                 import.Click += async (_,_) => await Run(() => ImportModelFolder(m));
-                menu.Items.Add(import); name.ContextMenu = menu;
+                menu.Items.Add(import);
+                var importZip = new MenuItem { Header = "Import model from zip…" };
+                importZip.Click += async (_,_) => await Run(() => ImportWeightArchive(m));
+                menu.Items.Add(importZip);
+                name.ContextMenu = menu;
             }
             Add(5,"Verify",local && !missing && (managed || weights || m.Id == "paddle"), async () =>
             {
@@ -410,6 +441,10 @@ public sealed partial class ModelManagerWindow : Window
                     {
                         if (!await VerifyPaddleProfile(verifyProfile, m)) throw new InvalidDataException(_message.Text);
                     }
+                    else if (m.Id == "paddleocr-vl-1.8")
+                    {
+                        await VerifyPaddleVl(m);
+                    }
                     else if (tesseract)
                     {
                         await Weights(m,false,CancellationToken.None);
@@ -420,6 +455,13 @@ public sealed partial class ModelManagerWindow : Window
                         await Weights(m,false,CancellationToken.None);
                         if (_easyVerify == null) throw new InvalidOperationException("EasyOCR verifier is unavailable");
                         await _easyVerify(m.EngineIndex);
+                    }
+                    else if (light)
+                    {
+                        await Weights(m,false,CancellationToken.None);
+                        _cancelSource = new CancellationTokenSource();
+                        _cancel.Visibility = Visibility.Visible;
+                        verificationMessage = await LightOcrEngine.VerifyAsync(m.EngineIndex, _cancelSource.Token);
                     }
                     else if (nuqta)
                     {
@@ -457,7 +499,7 @@ public sealed partial class ModelManagerWindow : Window
             {
                 if (weights)
                 {
-                    if (MessageBox.Show(this,m.Id.StartsWith("easy") ? "Remove shared EasyOCR weights? Other EasyOCR language rows that use these files will also need installation again." : $"Remove {m.Name} weights and its MOSS benchmark receipt? The separately installed llama.cpp runtime is kept.","Delete",MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                    if (MessageBox.Show(Window.GetWindow(this)!,m.Id.StartsWith("easy") ? "Remove shared EasyOCR weights? Other EasyOCR language rows that use these files will also need installation again." : $"Remove {m.Name} weights and its MOSS benchmark receipt? The separately installed llama.cpp runtime is kept.","Delete",MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
                     if (easy) _stopWorker();
                     if (tesseract) _stopWorker();
                     if (nuqta) { _stopWorker(); if (_stopNuqta is not null) await _stopNuqta(); }
@@ -486,11 +528,23 @@ public sealed partial class ModelManagerWindow : Window
                     try { File.Delete(ModelRegistry.VerificationReceiptPath(m.PrimaryDir, m.Id)); } catch { }
                     _verified.Clear(); _broken.Clear();
                 }
+                else if (light)
+                {
+                    if (MessageBox.Show(Window.GetWindow(this)!, $"Remove {m.Name} model files?\n\n{LightOcrEngine.ModelDirectory(LightOcrEngine.SpecForId(m.Id)!)}\n\nThe embedded Python runtime and other engines are kept. This cannot be undone.", "Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                    LightOcrEngine.Stop(m.Id);
+                    var spec = LightOcrEngine.SpecForId(m.Id)!;
+                    foreach (var file in Files(m)) if (File.Exists(file.Path)) File.Delete(file.Path);
+                    try { File.Delete(LightOcrEngine.ReceiptPath(spec)); } catch { }
+                    _verified.Remove(m.Id); _broken.Remove(m.Id);
+                    _message.Text = $"{m.Name} model files removed; embedded CPU runtime kept.";
+                }
                 else if (m.Id == "ocria") await RemoveModel();
                 else if (m.Id == "paddle") await RemovePaddle();
+                else if (m.Id == "paddleocr-vl-1.8") await RemovePaddleVl(m);
                 else if (PaddleProfileOf(m.Id) is { } removeProfile) await RemovePaddleProfile(removeProfile, m);
                 bool profileRemoved = PaddleProfileOf(m.Id) is { } removedProfile && !File.Exists(Path.Combine(ProfileDirectory(removedProfile),"rec.onnx"));
                 bool removedDefault = weights ? Files(m).All(f => !File.Exists(f.Path))
+                    : light ? Files(m).All(f => !File.Exists(f.Path))
                     : m.Id == "ocria" ? !File.Exists(Path.Combine(ModelDirectory,"manifest.json"))
                     : m.Id == "paddle" && !File.Exists(Path.Combine(PaddleDirectory,"det.onnx")) || profileRemoved;
                 if ((m.EngineIndex == _default || (m.EngineIndex is 9 or 11 or 12 && _default is 9 or 11 or 12)) && removedDefault)
@@ -546,6 +600,18 @@ public sealed partial class ModelManagerWindow : Window
     record Weight(string Path, string Url, string Hash, string Algorithm = "SHA256", long? ExpectedBytes = null);
     static IEnumerable<Weight> Files(ModelEntry model)
     {
+        if (LightOcrEngine.SpecForId(model.Id) is { } lightSpec)
+        {
+            var lightDir = LightOcrEngine.ModelDirectory(lightSpec);
+            foreach (var file in lightSpec.Files)
+            {
+                var rel = file.RelativePath.Replace('/', Path.DirectorySeparatorChar);
+                yield return new(Path.Combine(lightDir, rel),
+                    $"https://huggingface.co/{lightSpec.Repo}/resolve/{lightSpec.Revision}/{file.RelativePath}",
+                    file.Sha256, ExpectedBytes: file.Size);
+            }
+            yield break;
+        }
         if (model.Id == "nuqta-0.8b")
         {
             const string nuqta08BaseUrl = "https://huggingface.co/SalahALHaismawi/Nuqta-Arabic-OCR-0.8B-GGUF/resolve/main/";
@@ -558,6 +624,17 @@ public sealed partial class ModelManagerWindow : Window
             const string nuqta4bBaseUrl = "https://huggingface.co/SalahALHaismawi/Nuqta-Arabic-OCR-4B-GGUF/resolve/main/";
             yield return new(Path.Combine(ModelRegistry.Nuqta4bDirectory,"nuqta-ocr-4b-Q4_K_M.gguf"),nuqta4bBaseUrl+"nuqta-ocr-4b-Q4_K_M.gguf","f404e54dbedd6984058b512c5401fa3288b3debf14f4213cd1bc2ce31e961e5e",ExpectedBytes:2_899_676_000);
             yield return new(Path.Combine(ModelRegistry.Nuqta4bDirectory,"nuqta-ocr-4b-mmproj-f16.gguf"),nuqta4bBaseUrl+"nuqta-ocr-4b-mmproj-f16.gguf","69499fb23498321a16c6467084e55cf9a294d69b49809c8b962df5db4ab11026",ExpectedBytes:672_423_072);
+            yield break;
+        }
+        if (model.Id == "paddleocr-vl-1.8")
+        {
+            const string ggufUrl = "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF/resolve/160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2/";
+            const string layoutUrl = "https://huggingface.co/PaddlePaddle/PP-DocLayoutV4/resolve/d77d29861881a39d6ca2585a586c34d8e0caffb1/";
+            yield return new(Path.Combine(PaddleVlEngine.GgufDirectory,"PaddleOCR-VL-1.8-GGUF.gguf"),ggufUrl+"PaddleOCR-VL-1.8-GGUF.gguf","01583c92c074f87c87b6b79f40097848fdc79c752eb312dd77dfed4af61414ac",ExpectedBytes:935_768_736);
+            yield return new(Path.Combine(PaddleVlEngine.GgufDirectory,"PaddleOCR-VL-1.8-GGUF-mmproj.gguf"),ggufUrl+"PaddleOCR-VL-1.8-GGUF-mmproj.gguf","7562bdda11508e21e988791409a01b2e65a7e7dd97d8ecd5baec475ec76ab567",ExpectedBytes:881_770_560);
+            yield return new(Path.Combine(PaddleVlEngine.LayoutDirectory,"inference.pdiparams"),layoutUrl+"inference.pdiparams","7d05848c1c8639b11c550b3579c46050079489d1dceb236e84c373ba29cbcc8b",ExpectedBytes:135_557_882);
+            yield return new(Path.Combine(PaddleVlEngine.LayoutDirectory,"inference.json"),layoutUrl+"inference.json","9c4cdcecfee996d8c3f209b896ed10171e5e82821e8de5fdeecdef8769a3793b",ExpectedBytes:1_277_796);
+            yield return new(Path.Combine(PaddleVlEngine.LayoutDirectory,"inference.yml"),layoutUrl+"inference.yml","12073ce49d0f7c96fc5ad5ebda2098267913b6b4a21fe453a9085765034ee408",ExpectedBytes:1_482);
             yield break;
         }
         if (model.Id.StartsWith("easy"))
@@ -592,8 +669,33 @@ public sealed partial class ModelManagerWindow : Window
             standard ? "" : "7D4322BD2A7749724879683FC3912CB542F19906C83BCC1A52132556427170B2");
     }
 
+    async Task VerifyPaddleVl(ModelEntry m)
+    {
+        foreach (var file in Files(m))
+        {
+            if (!await Valid(file.Path, file.Hash, CancellationToken.None, file.Algorithm))
+                throw new InvalidDataException("SHA-256 mismatch or missing file: " + Path.GetFileName(file.Path));
+        }
+        var server = HardwareBackend.FindLlamaServer(ComputeBackend.LlamaCppCpu);
+        if (server is null)
+            throw new InvalidDataException("PaddleOCR-VL model files verified, but no llama.cpp CPU runtime (llama-server.exe) is installed.");
+        _message.Text = "PaddleOCR-VL-1.8 + PP-DocLayoutV4 files verified by SHA-256; llama.cpp runtime present. Live multi-mode benchmark is still required before this experimental engine is marked Ready.";
+    }
+
+    async Task RemovePaddleVl(ModelEntry m)
+    {
+        if (MessageBox.Show(Window.GetWindow(this)!, "Remove PaddleOCR-VL-1.8 GGUF weights and PP-DocLayoutV4 files? The separately installed llama.cpp runtime and Python runtime are kept.", "Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        await Task.CompletedTask;
+        foreach (var file in Files(m))
+        {
+            if (File.Exists(file.Path)) File.Delete(file.Path);
+        }
+        try { File.Delete(ModelRegistry.VerificationReceiptPath(m.PrimaryDir, m.Id)); } catch { }
+        _message.Text = "PaddleOCR-VL-1.8 model files removed; runtimes kept.";
+    }
+
     static readonly System.Net.Http.HttpClient Client = new() { Timeout = TimeSpan.FromMinutes(20) };
-    static ModelManagerWindow() => Client.DefaultRequestHeaders.UserAgent.ParseAdd("MOSS-OCR-Studio/1.0");
+    static ModelManagerView() => Client.DefaultRequestHeaders.UserAgent.ParseAdd("MOSS-OCR-Studio/1.0");
 
     static void EnsureNuqtaDiskReserve(string directory,long downloadBytes)
     {
@@ -636,13 +738,16 @@ public sealed partial class ModelManagerWindow : Window
         if (total > 0 && m.Id.StartsWith("nuqta-",StringComparison.Ordinal))
             EnsureNuqtaDiskReserve(Path.GetDirectoryName(downloads[0].File.Path)!,total);
         var availableRam = NuqtaWorker.AvailablePhysicalRamBytes();
-        var details = m.Id == "nuqta-0.8b"
+        var lightSpec = LightOcrEngine.SpecForId(m.Id);
+        var details = lightSpec is not null
+            ? $"\nLicense: {lightSpec.License} (code and model weights). Publisher: {lightSpec.Provider}. Files: {lightSpec.Files.Length} model files, {lightSpec.Files.Sum(f => f.Size):N0} bytes total ({lightSpec.Files.Sum(f => f.Size)/1048576d:F1} MiB). Pinned revision: {lightSpec.Revision}. Every file is checked against its pinned SHA-256 after download and before it is moved into place. RAM estimate: about {lightSpec.EstimatedRamBytes/1048576d:F0} MB plus adaptive Safe Mode reserve. Available physical RAM now: {availableRam/1073741824d:F1} GB. Runs on CPU with the embedded Python runtime (no system Python install); model is lazy-loaded only when selected and unloaded after use."
+            : m.Id == "nuqta-0.8b"
             ? $"\nLicense: Apache-2.0. Required files: 0.8B Q4_K_M GGUF 559,595,520 B + mmproj-f16 204,986,688 B. Published RAM need: about 1.6 GB. Hardware: Windows x64 CPU, 2 threads. Available physical RAM now: {availableRam/1073741824d:F1} GB; Safe Mode requires model estimate plus 3,253 MiB reserve. Install the llama.cpp runtime separately."
             : m.Id == "nuqta-4b"
                 ? $"\nLicense: Apache-2.0. Advanced profile. Required files: 4B Q4_K_M GGUF 2,899,676,000 B + mmproj-f16 672,423,072 B. Published RAM need: about 6 GB. Hardware: Windows x64 CPU, 2 threads. Available physical RAM now: {availableRam/1073741824d:F1} GB; Safe Mode requires model estimate plus 3,253 MiB reserve. This profile is optional and not the default. Install the llama.cpp runtime separately."
                 : " Runtime setup is separate.";
         var filePlan = downloads.Count == 0 ? "" : "\n\nFiles to download:\n" + string.Join("\n",downloads.Select(item => $"{Path.GetFileName(item.File.Path)} — {item.Bytes:N0} bytes"));
-        if (total > 0 && MessageBox.Show(this,$"Download {total:N0} bytes ({total/1048576d:F2} MiB) of missing files?{filePlan}{details}",
+        if (total > 0 && MessageBox.Show(Window.GetWindow(this)!,$"Download {total:N0} bytes ({total/1048576d:F2} MiB) of missing files?{filePlan}{details}",
             m.Name,MessageBoxButton.YesNo) != MessageBoxResult.Yes) throw new OperationCanceledException();
         if (total > 0 && m.Id.StartsWith("nuqta-",StringComparison.Ordinal))
         {
@@ -655,7 +760,7 @@ public sealed partial class ModelManagerWindow : Window
         foreach (var (f,bytes) in downloads)
         {
             var name = Path.GetFileName(f.Path);
-            if (File.Exists(f.Path) && MessageBox.Show(this,$"Replace {name}? A backup will be kept.","Repair",
+            if (File.Exists(f.Path) && MessageBox.Show(Window.GetWindow(this)!,$"Replace {name}? A backup will be kept.","Repair",
                 MessageBoxButton.YesNo) != MessageBoxResult.Yes) throw new OperationCanceledException();
             Directory.CreateDirectory(Path.GetDirectoryName(f.Path)!);
             var temp = f.Path + "." + Guid.NewGuid().ToString("N");
@@ -693,6 +798,10 @@ public sealed partial class ModelManagerWindow : Window
         else if (m.Id.StartsWith("nuqta-"))
         {
             _message.Text = "Nuqta GGUF files passed publisher SHA-256 checks. Install the separate llama.cpp CPU runtime, then Verify on the Arabic/English/mixed benchmark corpus before Set Default.";
+        }
+        else if (lightSpec is not null)
+        {
+            _message.Text = "Model files passed publisher SHA-256 checks. Click Verify to run real local inference (Arabic output check) and create the verification receipt.";
         }
         else
         {
@@ -830,7 +939,7 @@ public sealed partial class ModelManagerWindow : Window
 
     async Task RemovePaddle()
     {
-        if (MessageBox.Show(this, $"Delete the PaddleOCR PP-OCRv5 model files?\n\n{PaddleDirectory}\n\nThis cannot be undone.",
+        if (MessageBox.Show(Window.GetWindow(this)!, $"Delete the PaddleOCR PP-OCRv5 model files?\n\n{PaddleDirectory}\n\nThis cannot be undone.",
                 "Remove PaddleOCR model", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         try
         {
@@ -884,12 +993,26 @@ public sealed partial class ModelManagerWindow : Window
         return files;
     }
 
+    async Task ImportWeightArchive(ModelEntry model)
+    {
+        var dialog = new OpenFileDialog { Title = $"Select a zip with {model.Name} files", Filter = "Zip archives (*.zip)|*.zip" };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        var tempDir = Path.Combine(Path.GetTempPath(), "moss-import-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            ZipFile.ExtractToDirectory(dialog.FileName, tempDir);
+            await ImportWeightFolder(model, tempDir);
+        }
+        finally { try { Directory.Delete(tempDir, true); } catch { } }
+    }
+
     async Task ImportModelFolder(ModelEntry model)
     {
         if (model.Id == "ocria") await ImportModel();
         else if (model.Id == "paddle") await ImportPaddle();
         else if (PaddleProfileOf(model.Id) is { } profile) await ImportPaddleProfile(profile, model);
-        else if (model.Id.StartsWith("easy", StringComparison.Ordinal) || model.Id.StartsWith("tess-", StringComparison.Ordinal))
+        else if (model.Id.StartsWith("easy", StringComparison.Ordinal) || model.Id.StartsWith("tess-", StringComparison.Ordinal) || LightOcrEngine.SpecForId(model.Id) is not null)
             await ImportWeightFolder(model);
     }
 
@@ -920,7 +1043,7 @@ public sealed partial class ModelManagerWindow : Window
     {
         if (!File.Exists(Path.Combine(PaddleDirectory, "det.onnx")))
         {
-            if (MessageBox.Show(this, $"{m.Name} also needs the shared PaddleOCR PP-OCRv5 detector (det.onnx + det.yml, about 4.8 MB), which is not installed yet.\n\nDownload it now from the official PaddlePaddle repository? It is stored once and reused by every PaddleOCR profile - never duplicated per profile.",
+            if (MessageBox.Show(Window.GetWindow(this)!, $"{m.Name} also needs the shared PaddleOCR PP-OCRv5 detector (det.onnx + det.yml, about 4.8 MB), which is not installed yet.\n\nDownload it now from the official PaddlePaddle repository? It is stored once and reused by every PaddleOCR profile - never duplicated per profile.",
                     "Shared detector missing", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             {
                 _message.Text = $"{m.Name} not downloaded: the shared detector is required.";
@@ -964,7 +1087,7 @@ public sealed partial class ModelManagerWindow : Window
     async Task RemovePaddleProfile(string profile, ModelEntry m)
     {
         var dir = ProfileDirectory(profile);
-        if (MessageBox.Show(this, $"Delete the {m.Name} recognizer files?\n\n{dir}\n\nThe shared PaddleOCR detector is kept. This cannot be undone.",
+        if (MessageBox.Show(Window.GetWindow(this)!, $"Delete the {m.Name} recognizer files?\n\n{dir}\n\nThe shared PaddleOCR detector is kept. This cannot be undone.",
                 "Remove model", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         try
         {
@@ -982,7 +1105,7 @@ public sealed partial class ModelManagerWindow : Window
     {
         var dir = ProfileDirectory(profile);
         var dialog = new OpenFolderDialog { Title = $"Select a folder with {m.Name} files (rec.onnx, rec.yml" + (profile == "en" ? ")" : ", dict.txt)") };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         try
         {
             _stopWorker();
@@ -1011,7 +1134,7 @@ public sealed partial class ModelManagerWindow : Window
     async Task ImportPaddle()
     {
         var dialog = new OpenFolderDialog { Title = "Select a folder with PaddleOCR files (det.onnx, det.yml, rec.onnx, rec.yml)" };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         try
         {
             _stopWorker();
@@ -1033,11 +1156,15 @@ public sealed partial class ModelManagerWindow : Window
         catch (Exception ex) { _message.Text = $"Import failed: {ex.Message}"; }
     }
 
-    async Task ImportWeightFolder(ModelEntry model)
+    async Task ImportWeightFolder(ModelEntry model, string? selectedFolder = null)
     {
-        var dialog = new OpenFolderDialog { Title = $"Select the extracted weight folder for {model.Name}" };
-        if (dialog.ShowDialog(this) != true) return;
-
+        string folder = selectedFolder ?? "";
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            var dialog = new OpenFolderDialog { Title = $"Select the extracted weight folder for {model.Name}" };
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+            folder = dialog.FolderName;
+        }
         var required = Files(model).ToList();
         if (model.Id == "easy-mixed")
             required.Add(Files(new ModelEntry { Id = "easy-en" }).Single(f => Path.GetFileName(f.Path) == "english_g2.pth"));
@@ -1046,7 +1173,7 @@ public sealed partial class ModelManagerWindow : Window
         var published = new List<(string Target, string? Backup)>();
         try
         {
-            var sources = Directory.EnumerateFiles(dialog.FolderName, "*", SearchOption.AllDirectories).ToArray();
+            var sources = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToArray();
             foreach (var file in required)
             {
                 var expected = model.Id == "tess-standard"
@@ -1107,6 +1234,10 @@ public sealed partial class ModelManagerWindow : Window
                 if (_easyVerify is null) throw new InvalidOperationException("EasyOCR verifier is unavailable");
                 await _easyVerify(model.EngineIndex);
             }
+            else if (LightOcrEngine.SpecForId(model.Id) is not null)
+            {
+                _message.Text = await LightOcrEngine.VerifyAsync(model.EngineIndex, CancellationToken.None);
+            }
             else
             {
                 var status = await _call(new { cmd = "tesseract_status" });
@@ -1129,7 +1260,7 @@ public sealed partial class ModelManagerWindow : Window
 
     async Task RemoveModel()
     {
-        if (MessageBox.Show(this, $"Delete the installed OCRia-nano model files?\n\n{ModelDirectory}\n\n" +
+        if (MessageBox.Show(Window.GetWindow(this)!, $"Delete the installed OCRia-nano model files?\n\n{ModelDirectory}\n\n" +
                 "The Windows OCR engine still works after removal. This cannot be undone.",
                 "Remove model", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         try
@@ -1153,7 +1284,7 @@ public sealed partial class ModelManagerWindow : Window
     async Task ImportModel()
     {
         var dialog = new OpenFolderDialog { Title = "Select a folder with OCRia-nano 1.5.0 files" };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         try
         {
             _stopWorker();

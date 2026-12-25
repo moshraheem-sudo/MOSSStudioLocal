@@ -1,0 +1,1 @@
+{"source": "D:\\App Window\\MOSS OCR Studio\\work\\pdf-fixtures\\arabic-offline.png", "text": "--- ’ 1 ---\n„—Õ»« »«·⁄«·„ - «Œ »«—«\n«· ⁄—›\n", "seconds": 6.15}

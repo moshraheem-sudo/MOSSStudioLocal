@@ -1,0 +1,31 @@
+{
+  "repo": "monkt/paddleocr-onnx",
+  "revision": "7b02d0a30a07ba2b92ad1ff5a8941ae2c633de65",
+  "files": [
+    {
+      "path": "detection/v3/config.json",
+      "size": 516,
+      "sha256": "c6a0b87e6965411a9b878e29b592b3c696163c0584f464c846c2547e41e104dc"
+    },
+    {
+      "path": "detection/v3/det.onnx",
+      "size": 2429873,
+      "sha256": "ee40e80071ba3a320d4efda75f3e22047a7d049e9bf7bcaaf9daea23fc21b935"
+    },
+    {
+      "path": "languages/arabic/config.json",
+      "size": 1042,
+      "sha256": "bdb81247906501093a4a0fca188deb8f157e9ec63fbd89cc81c994889e7774f6"
+    },
+    {
+      "path": "languages/arabic/dict.txt",
+      "size": 405,
+      "sha256": "637c27c88512c22089bef927b34ada08f748dc132ac70facd68d8202384c2726"
+    },
+    {
+      "path": "languages/arabic/rec.onnx",
+      "size": 8978664,
+      "sha256": "7982d371612785238fd99080cff36354deaec84fdc6ff7da9c82af4243fa0c9a"
+    }
+  ]
+}

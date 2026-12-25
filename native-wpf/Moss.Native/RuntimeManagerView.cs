@@ -14,10 +14,15 @@ using ProgressBar = System.Windows.Controls.ProgressBar;
 using MessageBox = System.Windows.MessageBox;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 
+using UserControl = System.Windows.Controls.UserControl;
+
 namespace Moss.Native;
 
-internal sealed class RuntimeManagerWindow : Window
+internal sealed class RuntimeManagerView : UserControl, IWorkspaceView
 {
+    public bool CanClose() => !_busy;
+    public void OnClosed() { _cts?.Cancel(); }
+
     // Bundled default download URLs point at the MDocr GitHub Release "runtimes-v1"
     // (proposed repository moshraheem-sudo/MDocr, pending owner confirmation + asset upload).
     // A user environment variable (UrlVariable) still overrides the bundled URL.
@@ -41,9 +46,8 @@ internal sealed class RuntimeManagerWindow : Window
         ? File.Exists(Path.Combine(Target(p), "python314.dll")) && Directory.Exists(Path.Combine(Target(p), "Lib", "site-packages", "easyocr")) && Directory.Exists(Path.Combine(Target(p), "Lib", "site-packages", "torch"))
         : File.Exists(Path.Combine(Target(p), "libtesseract-5.dll")));
 
-    public RuntimeManagerWindow()
+    public RuntimeManagerView()
     {
-        Title = "Runtime Manager"; Width = 610; Height = 245; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var panel = new StackPanel { Margin = new Thickness(12) }; Content = panel;
         _choice.ItemsSource = Packages.Select(p => $"{p.Id} — {p.Version} ({p.Size:N0} bytes)").ToArray();
         _choice.SelectedIndex = 0; _choice.SelectionChanged += (_, _) => ShowStatus(); panel.Children.Add(_choice);
@@ -53,10 +57,9 @@ internal sealed class RuntimeManagerWindow : Window
         Add(buttons, "Browse Folder", async () => await Browse());
         Add(buttons, "Open Folder", async () => { Directory.CreateDirectory(Target(Selected)); Process.Start(new ProcessStartInfo(Target(Selected)) { UseShellExecute = true }); await Task.CompletedTask; });
         Add(buttons, "Repair", async () => await Browse());
-        Add(buttons, "Delete", async () => { var p = Selected; if (MessageBox.Show(this, $"Delete installed {p.Id} runtime? Model weights stay intact.", "Delete runtime", MessageBoxButton.YesNo) == MessageBoxResult.Yes && Directory.Exists(Target(p))) Directory.Delete(Target(p), true); ShowStatus(); await Task.CompletedTask; });
+        Add(buttons, "Delete", async () => { var p = Selected; if (MessageBox.Show(Window.GetWindow(this)!, $"Delete installed {p.Id} runtime? Model weights stay intact.", "Delete runtime", MessageBoxButton.YesNo) == MessageBoxResult.Yes && Directory.Exists(Target(p))) Directory.Delete(Target(p), true); ShowStatus(); await Task.CompletedTask; });
         _cancel.Click += (_, _) => _cts?.Cancel(); _cancel.IsEnabled = false; buttons.Children.Add(_cancel);
         panel.Children.Add(_progress); panel.Children.Add(_status); ShowStatus();
-        Closing += (_, e) => e.Cancel = _busy;
     }
     void Add(Panel parent, string label, Func<Task> action)
     {
@@ -68,7 +71,7 @@ internal sealed class RuntimeManagerWindow : Window
     async Task Browse()
     {
         var p = Selected; var dialog = new OpenFileDialog { Filter = "Runtime ZIP (*.zip)|*.zip", FileName = p.Archive };
-        if (dialog.ShowDialog(this) == true) await Install(p, dialog.FileName, _cts!.Token);
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true) await Install(p, dialog.FileName, _cts!.Token);
     }
     async Task DownloadInstall()
     {
@@ -82,7 +85,7 @@ internal sealed class RuntimeManagerWindow : Window
             _status.Text = $"No download URL configured ({p.UrlVariable}). Use Browse Folder to import the local ZIP."; return;
         }
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) throw new InvalidDataException("A HTTPS runtime URL is required.");
-        if (MessageBox.Show(this, $"Download {p.Archive} ({p.Size:N0} bytes) from {uri.Host}? SHA-256 will be checked before installation.", "Install runtime", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(Window.GetWindow(this)!, $"Download {p.Archive} ({p.Size:N0} bytes) from {uri.Host}? SHA-256 will be checked before installation.", "Install runtime", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         _progress.Value = 0;
         var temp = Path.Combine(Path.GetTempPath(), p.Archive + ".download");
         try

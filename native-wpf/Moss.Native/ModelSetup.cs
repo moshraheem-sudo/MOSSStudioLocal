@@ -8,12 +8,12 @@ using MessageBox = System.Windows.MessageBox;
 
 namespace Moss.Native;
 
-public sealed partial class ModelManagerWindow
+public sealed partial class ModelManagerView
 {
     Task Storage()
     {
         var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Choose model and runtime storage (restart required)" };
-        if (dialog.ShowDialog(this) == true)
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true)
         {
             var config = MainWindow.StorageConfigPath;
             Directory.CreateDirectory(Path.GetDirectoryName(config)!);
@@ -30,7 +30,7 @@ public sealed partial class ModelManagerWindow
         if (!File.Exists(Path.Combine(source,"tesseract.exe")))
         {
             var pick = new Microsoft.Win32.OpenFolderDialog { Title = "Select trusted Tesseract x64 runtime folder (exe and DLLs only)" };
-            if (pick.ShowDialog(this) != true) return;
+            if (pick.ShowDialog(Window.GetWindow(this)) != true) return;
             source = pick.FolderName;
         }
         source = Path.GetFullPath(source);
@@ -38,7 +38,7 @@ public sealed partial class ModelManagerWindow
         var files = Directory.GetFiles(source,"*.dll").Append(exe).ToArray();
         if (!File.Exists(exe) || !File.Exists(Path.Combine(source,"libtesseract-5.dll")))
             throw new InvalidDataException("Select a complete Tesseract 5 runtime.");
-        if (MessageBox.Show(this,$"Use Tesseract from {source}? Local runtime · {files.Sum(f => new FileInfo(f).Length)/1048576d:F1} MiB · no download.",
+        if (MessageBox.Show(Window.GetWindow(this)!,$"Use Tesseract from {source}? Local runtime · {files.Sum(f => new FileInfo(f).Length)/1048576d:F1} MiB · no download.",
             "Tesseract",MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         Directory.CreateDirectory(target);
         var config = Path.Combine(target,"runtime.txt");
@@ -73,7 +73,7 @@ public sealed partial class ModelManagerWindow
     {
         var python = ModelRegistry.FindPython() ?? throw new InvalidOperationException("Install 64-bit Python 3.11–3.13 first.");
         if (ModelRegistry.EasyOcrProbe().RuntimePresent) { _message.Text = "EasyOCR detected · use Verify"; return; }
-        if (MessageBox.Show(this,"Check official CPU wheel sizes online?","EasyOCR",MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(Window.GetWindow(this)!,"Check official CPU wheel sizes online?","EasyOCR",MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         _cancelSource = new();
         _cancel.Visibility = Visibility.Visible;
         var token = _cancelSource.Token;
@@ -89,7 +89,7 @@ public sealed partial class ModelManagerWindow
         {
             if (line.StartsWith("TOTAL "))
             {
-                var answer = MessageBox.Show(this,$"Download {long.Parse(line[6..])/1048576d:F2} MiB of CPU dependencies into an isolated environment?","EasyOCR",MessageBoxButton.YesNo);
+                var answer = MessageBox.Show(Window.GetWindow(this)!,$"Download {long.Parse(line[6..])/1048576d:F2} MiB of CPU dependencies into an isolated environment?","EasyOCR",MessageBoxButton.YesNo);
                 await proc.StandardInput.WriteLineAsync(answer == MessageBoxResult.Yes ? "yes" : "no");
             }
             else _message.Text = line;
@@ -139,21 +139,11 @@ public sealed partial class ModelManagerWindow
 
     async Task Transfer(Weight file,string temp,long total,long done,Stopwatch clock,CancellationToken token)
     {
-        using var response = await Client.GetAsync(file.Url,HttpCompletionOption.ResponseHeadersRead,token);
-        response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(token);
-        await using var output = new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,true);
-        byte[] buffer = new byte[131072];
-        long last = 0;
-        int n;
-        while ((n = await stream.ReadAsync(buffer,token)) > 0)
+        await DownloadHelper.DownloadAsync(Client,file.Url,temp,file.ExpectedBytes ?? 0,token,message =>
         {
-            done += n;
-            if (done > total) throw new InvalidDataException("Download exceeded the server-declared size");
-            await output.WriteAsync(buffer.AsMemory(0,n),token);
-            if (clock.ElapsedMilliseconds - last < 150 && done != total) continue;
-            last = clock.ElapsedMilliseconds;
-            _message.Text = $"{100d*done/total:F1}% · {done/1048576d:F1}/{total/1048576d:F1} MiB · {done/1048576d/Math.Max(.01,clock.Elapsed.TotalSeconds):F2} MiB/s";
-        }
+            _message.Text = message;
+            var percent = double.TryParse(message.Split('%')[0],out var p) ? p : 0;
+            _progress.Value = Math.Clamp(percent,0,100);
+        });
     }
 }

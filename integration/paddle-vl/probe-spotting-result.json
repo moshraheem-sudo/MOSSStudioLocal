@@ -1,0 +1,22 @@
+{
+  "task": "spotting",
+  "input": "work\\pdf-fixtures\\arabic-offline.png",
+  "input_sha256": "b2f5210ac3844c7e7118a3015095710852d87a05657b72a8602199f5cc256d8b",
+  "model_sha256": "01583c92c074f87c87b6b79f40097848fdc79c752eb312dd77dfed4af61414ac",
+  "model_bytes": 935768736,
+  "projector_bytes": 881770560,
+  "runtime": "llama.cpp b13435-cpu",
+  "special_tokens": true,
+  "context": 2048,
+  "threads": 2,
+  "load_seconds": 2.57,
+  "inference_seconds": 17.042,
+  "output": "مرحبا بالعالم - اختبار التعرف<|LOC_55|><|LOC_315|><|LOC_928|><|LOC_315|><|LOC_928|><|LOC_855|><|LOC_55|><|LOC_855|></s>",
+  "loc_token_count": 8,
+  "status": "INFERENCE_OK_UNVERIFIED",
+  "peak_server_rss_bytes": 1765269504,
+  "minimum_available_ram_bytes": 5360910336,
+  "minimum_available_commit_bytes": 12044361728,
+  "ram_reserve_bytes": 3411039846,
+  "commit_reserve_bytes": 4294967296
+}

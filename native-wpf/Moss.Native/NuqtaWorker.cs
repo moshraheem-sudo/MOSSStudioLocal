@@ -27,7 +27,7 @@ internal sealed class NuqtaWorker : IAsyncDisposable
     internal double LastStartupSeconds { get; private set; }
 
     internal static string RuntimeDirectory => Path.Combine(ModelRegistry.DataDirectory, "runtime", "llama-cpp", "b13159-cpu");
-    internal static string ServerPath => Path.Combine(RuntimeDirectory, "llama-server.exe");
+    internal static string ServerPath => HardwareBackend.FindLlamaServer(ComputeBackend.Auto) ?? Path.Combine(RuntimeDirectory, "llama-server.exe");
     internal static string ProfileDirectory(int profile) => Path.Combine(ModelRegistry.DataDirectory, "models", profile == 18 ? "nuqta-4b" : "nuqta-0.8b");
     internal static string ModelPath(int profile) => Path.Combine(ProfileDirectory(profile), profile == 18 ? "nuqta-ocr-4b-Q4_K_M.gguf" : "nuqta-ocr-0.8b-Q4_K_M.gguf");
     internal static string ProjectorPath(int profile) => Path.Combine(ProfileDirectory(profile), profile == 18 ? "nuqta-ocr-4b-mmproj-f16.gguf" : "nuqta-ocr-0.8b-mmproj-f16.gguf");
@@ -90,20 +90,22 @@ internal sealed class NuqtaWorker : IAsyncDisposable
             if (!File.Exists(ServerPath)) throw new FileNotFoundException("Install the optional llama.cpp CPU runtime from Model Manager first.", ServerPath);
             if (!File.Exists(ModelPath(profile)) || !File.Exists(ProjectorPath(profile)))
                 throw new FileNotFoundException($"{key} requires both its GGUF weights and mmproj. Install it from Model Manager.");
-            var available = AvailablePhysicalRamBytes();
-            var minimum = RequiredRamBytes(profile) + 3_253L * 1024 * 1024;
+            var hw = HardwareBackend.Detect();
+            var available = hw.AvailablePhysicalRamBytes;
+            var minimum = RequiredRamBytes(profile) + hw.AdaptiveSafeReserveBytes;
             if (available <= 0)
                 throw new InvalidOperationException("Windows could not report available physical memory; Nuqta was not started to preserve the Safe Mode reserve.");
             if (available < minimum)
-                throw new InvalidOperationException($"{key} needs about {RequiredRamBytes(profile) / 1073741824d:F1} GB RAM and the Safe Mode reserve. Available RAM is {available / 1073741824d:F1} GB; close other applications before retrying.");
+                throw new InvalidOperationException($"{key} needs about {RequiredRamBytes(profile) / 1073741824d:F1} GB RAM plus adaptive Safe Mode reserve ({hw.AdaptiveSafeReserveBytes / 1073741824d:F1} GB). Available RAM is {available / 1073741824d:F1} GB; close other applications before retrying.");
 
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
             var port = ((IPEndPoint)listener.LocalEndpoint).Port;
             listener.Stop();
-            var start = new ProcessStartInfo(ServerPath)
+            var activeServer = ServerPath;
+            var start = new ProcessStartInfo(activeServer)
             {
-                WorkingDirectory = RuntimeDirectory, UseShellExecute = false, CreateNoWindow = true,
+                WorkingDirectory = Path.GetDirectoryName(activeServer) ?? RuntimeDirectory, UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true
             };
             start.ArgumentList.Add("-m"); start.ArgumentList.Add(ModelPath(profile));
@@ -111,9 +113,10 @@ internal sealed class NuqtaWorker : IAsyncDisposable
             start.ArgumentList.Add("--ctx-size"); start.ArgumentList.Add("8192");
             start.ArgumentList.Add("--image-max-tokens"); start.ArgumentList.Add("4096");
             start.ArgumentList.Add("--temp"); start.ArgumentList.Add("0");
-            start.ArgumentList.Add("--threads"); start.ArgumentList.Add("2");
-            start.ArgumentList.Add("-ngl"); start.ArgumentList.Add("0");
-            start.ArgumentList.Add("--no-mmproj-offload");
+            start.ArgumentList.Add("--threads"); start.ArgumentList.Add(hw.RecommendedCpuThreads.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            var useGpuLayers = activeServer.Contains("cuda", StringComparison.OrdinalIgnoreCase) || activeServer.Contains("vulkan", StringComparison.OrdinalIgnoreCase) ? "99" : "0";
+            start.ArgumentList.Add("-ngl"); start.ArgumentList.Add(useGpuLayers);
+            if (useGpuLayers == "0") start.ArgumentList.Add("--no-mmproj-offload");
             start.ArgumentList.Add("--host"); start.ArgumentList.Add("127.0.0.1");
             start.ArgumentList.Add("--port"); start.ArgumentList.Add(port.ToString(System.Globalization.CultureInfo.InvariantCulture));
             _server = Process.Start(start) ?? throw new InvalidOperationException("Could not start the isolated llama.cpp server.");
